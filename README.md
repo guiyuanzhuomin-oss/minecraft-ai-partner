@@ -6,7 +6,7 @@
 
 ## 下载与安装
 
-到 [Releases](https://github.com/guiyuanzhuomin-oss/minecraft-ai-partner/releases/latest) 下载 `minecraft-ai-partner-0.6.0-windows.zip`，解压到准备长期保留的位置。完整 ZIP 包含模组 JAR、Python 宿主、安装器和源码。仅下载 JAR 可以使用本地伙伴功能，游戏内 AI 对话还需要配套宿主。
+到 [Releases](https://github.com/guiyuanzhuomin-oss/minecraft-ai-partner/releases/latest) 下载 `minecraft-ai-partner-0.6.1-windows.zip`，解压到准备长期保留的位置。完整 ZIP 包含模组 JAR、Python 宿主、安装器和源码。仅下载 JAR 可以使用本地伙伴功能，游戏内 AI 对话还需要配套宿主。
 
 1. 安装并启动过一次 **26.3 + Fabric**，安装对应的 [Fabric API](https://modrinth.com/mod/fabric-api)。使用 Java 25。
 2. 安装 Python 3.11 或以上，以及 [Codex 桌面端](https://developers.openai.com/codex/app/)，在自己的账号中完成登录。当前伙伴固定使用 `gpt-6.1-terra`、low 推理，需要账号能够调用该模型；不能保证所有账号都可用。程序不会向你索要模型 API Key。

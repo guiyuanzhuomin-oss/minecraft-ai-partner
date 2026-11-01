@@ -47,7 +47,7 @@ class InstallerChecks(unittest.TestCase):
         old_mod.write_bytes(b'OLD_MOD_SENTINEL')
         second = setup.install(self.instance, root=self.root)
         installed = json.loads(settings_file.read_text(encoding='utf-8'))
-        self.assertEqual(installed['data_dir'], str(custom_data))
+        self.assertTrue(Path(installed['data_dir']).samefile(custom_data))
         self.assertEqual(installed['codex'], 'auto')
         self.assertEqual(world.read_bytes(), b'WORLD_SENTINEL')
         self.assertEqual(json.loads((custom_data / 'memory.json').read_text())['thread_id'], 'keep-me')
