@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "ai_partner_bridge",
+  "version": "0.6.0",
+  "name": "AI 伙伴 · Codex Bridge",
+  "description": "Friendly Codex companion with inventory, equipment, guard AI, emotes, target context and local MCP tools.",
+  "authors": [
+    "Codex"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "local.aipartner.BridgeMod"
+    ],
+    "client": [
+      "local.aipartner.client.PartnerClient"
+    ]
+  },
+  "mixins": [
+    "ai_partner_bridge.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabric-api": ">=0.161.0"
+  }
+}

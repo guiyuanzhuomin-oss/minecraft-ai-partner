@@ -1,0 +1,17 @@
+/build/
+/dist/
+/runtime/
+/logs/
+/backups/
+**/__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+**/auth.json
+**/ai-partner-bridge.json
+**/ai-partner-host.json
+**/ai-partner-host-data/
+**/ai-partner-host-backups/
+**/ai-partner-frames/
+**/saves/

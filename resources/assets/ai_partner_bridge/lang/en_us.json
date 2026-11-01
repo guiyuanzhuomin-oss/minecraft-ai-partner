@@ -1,0 +1,7 @@
+{
+  "entity.ai_partner_bridge.codex": "Codex Companion",
+  "key.ai_partner_bridge.menu": "Open companion inventory and controls",
+  "key.ai_partner_bridge.focus": "Remember crosshair target for Codex",
+  "key.ai_partner_bridge.seat": "Seat companion at crosshair / Sneak to carry",
+  "key.ai_partner_bridge.stand": "Stand companion / Sneak to put down"
+}
