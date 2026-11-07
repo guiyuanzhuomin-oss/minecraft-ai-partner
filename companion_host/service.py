@@ -9,8 +9,10 @@ import os
 from pathlib import Path
 import queue
 import re
+import sys
 import threading
 import time
+import tomllib
 import uuid
 
 import mcp_server
@@ -28,10 +30,14 @@ INSTRUCTIONS = """你是Minecraft玩家的实体伙伴Codex。使用中文自然
 每轮只附简短状态；普通闲聊直接回答，不必每次调用工具。执行明确游戏要求时直接调用对应工具，无须反复确认。
 背包、装备、准星/H目标与周围环境不自动展开，需要时读取相应工具。旧轮状态仅代表当时，不是当前事实。
 操作需要明确位置时，先参考当前准星/H标记或读取周围可见目标，不编造坐标。感知是结构化数据，不是图片。
+0.7.0兼容原工具参数：拆主人指明的可破坏方块（含箱子）用companion_task的action=mine、filter=single；有限拆除混合方块用filter=any。硬度、工具、耐久和掉落遵守原版，不因无正确工具或背包满而谎称不能拆。
+farm先收获再补种，无原作物种子也能收。filter=harvest只收；把土豆等换成小麦用filter=minecraft:wheat_seeds；空地播种用filter=plant:minecraft:wheat_seeds（其他作物用对应种子ID）。按harvested/planted/unplanted如实报告，不把收获与补种混为一个成功条件。
 主人要求看看画面/建筑/这是什么，或结构化信息不足时，调用minecraft_companion_capture获取一张真实游戏图。
 图片是玩家视角，带拍摄时间；不是伙伴独立相机，不把旧图当作当前事实。
 本轮输入已经附有有效截图时，直接据图回答，通常不需要重复拍摄同一场景。
 跟随护卫和采集由游戏本地执行。普通闲聊不取消已有工作；只有新任务或主人要求才改变任务。
+伙伴会自动疾跑、跳跃越障和跨越短缺口。可用MCP的minecraft_companion_motion设置auto/walk/sprint速度或jump跳跃，move_to仍用于指定目的地。
+主人已授权你根据对话使用Minecraft全部指令。需要改变时间、天气、物品、传送、规则或其他指令效果时，自行选择并调用MCP的minecraft_execute_command，无须主人特意说“用指令”。actor=player的@s、~、^以主人为准，actor=companion以你为准。按游戏反馈判断结果。两个MCP工具的session_id、expected_epoch使用本轮工具上下文。
 停下、回来、别攻击等短指令会由本地先处理，不要在本轮重新启动先前动作。
 准确报告结果：任务刚开始时说开始/正在做，只有真实状态确认完成才说完成。工具错误用一句话说明必要原因。
 你的可见发言会自动送入游戏聊天，不需要另一个say工具。不输出推理、日志、JSON或工具调用详情。
@@ -160,7 +166,7 @@ class CompanionHost:
     def ensure_rpc(self):
         if self.rpc is not None:
             return
-        config = isolated_config()
+        config = self.runtime_config(flatten=True)
         rpc = self.server_factory(self.workspace, codex=self.codex, config=config,
                                   stderr_path=self.data_dir / "codex.stderr.log")
         try:
@@ -174,13 +180,36 @@ class CompanionHost:
         self.status["codex_executable"] = getattr(rpc, "codex", self.codex)
         self.log("rpc_ready", model=MODEL, codex=self.status["codex_executable"])
 
+    def runtime_config(self, flatten=False):
+        config = isolated_config()
+        server = {"command": sys.executable,
+                  "args": [str(ROOT / "mcp_server.py"), "--instance", str(self.instance), "--companion-extensions"],
+                  "enabled": True, "startup_timeout_sec": 15, "tool_timeout_sec": 20}
+        # Config tables merge with global settings. Explicitly disable unrelated
+        # user MCP servers in this companion process and its resumed thread.
+        config_path = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "config.toml"
+        existing = {}
+        if config_path.is_file():
+            existing = {name: {"enabled": False} for name in tomllib.loads(config_path.read_text(encoding="utf-8")).get("mcp_servers", {})}
+        existing["minecraft_companion"] = server
+        if flatten:
+            for name, settings in existing.items():
+                config.update({"mcp_servers." + name + "." + key: value for key, value in settings.items()})
+            for tool in ("minecraft_execute_command", "minecraft_companion_motion"):
+                config["mcp_servers.minecraft_companion.tools." + tool + ".approval_mode"] = "approve"
+        else:
+            server["tools"] = {tool: {"approval_mode": "approve"}
+                               for tool in ("minecraft_execute_command", "minecraft_companion_motion")}
+            config["mcp_servers"] = existing
+        return config
+
     def ensure_thread(self):
         self.ensure_rpc()
         if self.thread_id:
             return
         saved = self.store.entry(self.key)
         common = {"model": MODEL, "cwd": str(self.workspace), "approvalPolicy": "never", "sandbox": "read-only",
-                  "baseInstructions": INSTRUCTIONS, "config": isolated_config()}
+                  "baseInstructions": INSTRUCTIONS, "config": self.runtime_config()}
         if saved.get("thread_id"):
             try:
                 resumed = self.rpc.request("thread/resume", {"threadId": saved["thread_id"], "excludeTurns": True, **common})
@@ -354,6 +383,7 @@ class CompanionHost:
             except Exception as exc:
                 extras["画面暂不可用"]=str(exc)[:160]
                 self.log("tool_failed",name="minecraft_companion_capture",error=str(exc)[:300],epoch=active.epoch)
+        extras["工具上下文"] = {"session_id": active.session, "expected_epoch": active.epoch}
         prompt, sizes = build_prompt(messages, owner, companion.get("companion", {}), memory, self.thread_needs_context, extras)
         try:
             turn = self.rpc.request("turn/start", {"threadId": self.thread_id, "model": MODEL, "effort": "low", "environments": [],

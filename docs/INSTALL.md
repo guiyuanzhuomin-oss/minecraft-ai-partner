@@ -12,7 +12,7 @@ python setup.py --instance "D:\Minecraft\MyInstance"
 ```
 
 游戏目录指启动器设置中的工作目录，不一定等于 `versions` 中的版本文件夹。
-安装器创建 `mods/ai-partner-bridge-0.6.0+26.3.jar` 和 `config/ai-partner-host.json`，已有文件先备份到游戏目录的 `ai-partner-host-backups/`。它不会安装Fabric/API或改写存档。
+安装器创建 `mods/ai-partner-bridge-0.8.0+26.3.jar` 和 `config/ai-partner-host.json`，已有文件先备份到游戏目录的 `ai-partner-host-backups/`。它不会安装Fabric/API或改写存档。
 
 新安装默认把会话数据放在游戏目录 `ai-partner-host-data/`。更新时沿用现有宿主配置中的绝对 `data_dir`，因此更换发行包目录也能保留原会话。必须保持原数据目录可用。
 

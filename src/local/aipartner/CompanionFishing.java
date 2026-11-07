@@ -58,7 +58,7 @@ public final class CompanionFishing {
         cancel("开始新的钓鱼任务");
         water=position.immutable(); requested=maxCatches; catches=0; elapsed=0; castAge=0; recastDelay=0;
         rodSlot=slot; rod=c.inventory.getItem(slot);
-        c.combat.stop(); c.inventory.equipForWork(slot); c.getNavigation().stop();
+        c.combat.stop(); c.inventory.equipForWork(slot); c.travel.stop();
         actor=FakePlayer.get(level,profile(c)); actor.setGameMode(GameType.SURVIVAL);
         actor.setHealth(actor.getMaxHealth()); actor.setPermanentlyInvulnerable(true);
         actor.getAbilities().instabuild=false; syncActor();
@@ -134,7 +134,7 @@ public final class CompanionFishing {
             finish("completed","钓鱼竿已损坏或被取走"); return false;
         }
         if(!hasCapacity()) { finish("completed","伙伴背包已满"); return false; }
-        c.getNavigation().stop(); c.setTarget(null); c.inventory.equipForWork(rodSlot);
+        c.travel.stop(); c.setTarget(null); c.inventory.equipForWork(rodSlot);
         c.getLookControl().setLookAt(water.getX()+.5,water.getY()+.6,water.getZ()+.5,30,30); syncActor();
         if(hook==null) {
             if(recastDelay-->0) return true;

@@ -39,7 +39,8 @@ public final class CompanionCombat {
         if(!mob.isAlive() || mob.level()!=c.level() || CompanionSafety.protectedEntity(mob)
             || (c.protectNamed() && mob.hasCustomName()) || mob.isLeashed()
             || mob.distanceToSqr(p)>THREAT_RANGE*THREAT_RANGE) return false;
-        if(targetsOwner(mob,p) || threats.getOrDefault(mob.getUUID(),0L)>now()) return true;
+        var memory=mob.getBrain().getMemoryInternal(MemoryModuleType.ATTACK_TARGET);
+        if(targetsOwner(mob,p) || mob.getTarget()==c || memory!=null&&memory.orElse(null)==c || threats.getOrDefault(mob.getUUID(),0L)>now()) return true;
         // Piglins and neutral monsters must actually be angry. Entity category MONSTER is too broad.
         boolean hostile=(mob instanceof Enemy || mob instanceof EnderDragon)
             && !(mob instanceof NeutralMob) && !id(mob).equals("piglin");
@@ -59,15 +60,12 @@ public final class CompanionCombat {
         }
     }
     private double score(Mob mob,ServerPlayer p) {
-        double value=mob.distanceToSqr(p);
-        if(targetsOwner(mob,p)) value-=1500;
-        if(id(mob).equals("creeper") && mob.distanceToSqr(p)<36) value-=3000;
-        if(Set.of("skeleton","stray","bogged","blaze","ghast","pillager","witch","breeze","ender_dragon").contains(id(mob))) value-=300;
-        if(mob==c.getTarget()) value-=25;
-        return value;
+        return mob.distanceToSqr(p);
     }
+    public int pursuitRadius() { return Math.min(8,c.guardRadius()); }
+    public boolean needsMovement() { return stalled>0; }
     public void stop() {
-        c.setTarget(null); c.stopUsingItem(); c.inventory.equipForCombat(-1); c.getNavigation().stop();
+        c.setTarget(null); c.stopUsingItem(); c.inventory.equipForCombat(-1); c.travel.stop();
         charging=0; stalled=0; lastTarget=null; lastDistance=Double.MAX_VALUE;
     }
     private void stopIfActive() {
@@ -126,6 +124,9 @@ public final class CompanionCombat {
     public boolean tick(ServerPlayer p) {
         if(cooldown>0) cooldown--;
         if(!c.guardEnabled() || c.isCarried() || !p.isAlive() || p.isSpectator() || p.containerMenu instanceof CompanionMenu) { stopIfActive(); return false; }
+        if(c.getTarget()!=null && c.distanceToSqr(p)>Math.pow(pursuitRadius()+2,2)) {
+            stop(); CompanionManager.recall(p,c); return false;
+        }
         if(c.distanceToSqr(p)>Math.pow(c.guardRadius()+4,2)) { stopIfActive(); return false; }
         if(c.tickCount%4==0) {
             observe(p);
@@ -147,7 +148,7 @@ public final class CompanionCombat {
         boolean arrowImmune=id(target).equals("enderman") || (target instanceof EnderDragon dragon && dragon.getPhaseManager().getCurrentPhase().isSitting());
         int slot=close || arrowImmune ? -1 : rangedSlot();
         if(slot>=0 && sight && distance<=THREAT_RANGE*THREAT_RANGE) {
-            c.getNavigation().stop(); c.inventory.equipForCombat(slot); stalled=0;
+            c.travel.stop(); c.inventory.equipForCombat(slot); stalled=0;
             if(cooldown>0) return true;
             var weapon=c.getMainHandItem(); boolean crossbow=weapon.getItem() instanceof CrossbowItem;
             if(!c.isUsingItem()) { c.startUsingItem(InteractionHand.MAIN_HAND); charging=0; }
@@ -166,16 +167,17 @@ public final class CompanionCombat {
             c.stopUsingItem(); charging=0; cooldown=2; c.inventory.setChanged(); return true;
         }
         c.stopUsingItem(); charging=0; c.inventory.equipForCombat(meleeSlot());
+        if(!close && target.distanceToSqr(p)>pursuitRadius()*pursuitRadius()) {stop();return false;}
         if(close && sight) {
-            c.getNavigation().stop(); stalled=0;
+            c.travel.stop(); stalled=0;
             if(cooldown==0 && target.getInvulnerableTime()<=10) {
                 c.swingForAttack(InteractionHand.MAIN_HAND); c.doHurtTarget((ServerLevel)c.level(),aim);
                 cooldown=Math.clamp((int)Math.ceil(20/Math.max(.1,c.getAttributeValue(Attributes.ATTACK_SPEED)*1.5)),6,20);
             }
         } else if(c.tickCount%4==0) {
             // Do not walk beyond the owner's guard circle to chase an airborne archer.
-            if(target.distanceToSqr(p)<=Math.pow(c.guardRadius()+2,2)) c.getNavigation().moveTo(aim.getX(),aim.getY(),aim.getZ(),1.25);
-            else c.getNavigation().stop();
+            if(target.distanceToSqr(p)<=pursuitRadius()*pursuitRadius()) c.travel.moveTo(aim.position(),1.25);
+            else c.travel.stop();
             stalled=distance<lastDistance-.25 ? 0 : stalled+4; lastDistance=distance;
             if(stalled>=60) { unreachable.put(target.getUUID(),now()+80); stop(); return false; }
         }

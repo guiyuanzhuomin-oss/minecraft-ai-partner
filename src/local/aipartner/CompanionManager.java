@@ -90,7 +90,7 @@ public final class CompanionManager {
                         }
                     }
                 }
-                for (var entry : List.copyOf(FORCED.entrySet())) if (ticks - entry.getValue().since >= 200) {
+                for (var entry : List.copyOf(FORCED.entrySet())) if (ticks - entry.getValue().since >= 200 && !inventoryKeepsLoaded(entry.getKey(),entry.getValue())) {
                     releaseLoading(entry.getKey()); RETRY_AFTER.put(entry.getKey(), ticks + 100);
                     LoggerFactory.getLogger("ai_partner_bridge").warn("Companion recovery still waiting for {}; preserving saved entity and inventory", entry.getKey());
                 }
@@ -102,20 +102,20 @@ public final class CompanionManager {
             ServerPlayer player = handler.player;
             FocusContext.remove(player.getUUID());
             CompanionEntity companion = LIVE.get(player.getUUID());
-            if (companion != null && companion.isCarried()) companion.release(player);
+            if (companion != null && companion.isCarried()) companion.releaseForUnload(player);
             if (companion != null) remember(companion);
-            PENDING.remove(player.getUUID()); RETRY_AFTER.remove(player.getUUID()); releaseLoading(player.getUUID());
+            PENDING.remove(player.getUUID()); RETRY_AFTER.remove(player.getUUID()); releaseLoading(player.getUUID(),true);
             if (dirty) save();
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             if (active != server) return;
             for (CompanionEntity companion : List.copyOf(LIVE.values())) {
                 ServerPlayer owner = companion.owner();
-                if (companion.isCarried() && owner != null) companion.release(owner);
+                if (companion.isCarried() && owner != null) companion.releaseForUnload(owner);
                 remember(companion);
             }
             save();
-            for (UUID owner : List.copyOf(FORCED.keySet())) releaseLoading(owner);
+            for (UUID owner : List.copyOf(FORCED.keySet())) releaseLoading(owner,true);
             FORCED.clear(); active = null;
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, access, selection) -> {
@@ -130,7 +130,7 @@ public final class CompanionManager {
                         ServerPlayer player = context.getSource().getPlayerOrException();
                         try {
                             if (control(player, action, null) == null) {
-                                player.sendSystemMessage(Component.literal("正在加载你的伙伴，加载完成后会自动召回。"));
+                                player.sendSystemMessage(Component.literal(action.equals("menu")?"正在加载伙伴，完成后会自动打开行囊。":"正在加载你的伙伴，加载完成后会自动召回。"));
                                 return 1;
                             }
                             player.sendSystemMessage(Component.literal(switch (action) {
@@ -163,7 +163,34 @@ public final class CompanionManager {
         RETRY_AFTER.remove(owner);
     }
 
-    private static void releaseLoading(UUID owner) {
+    private static boolean inventoryKeepsLoaded(UUID owner,Forced forced) {
+        ServerPlayer player=active==null?null:active.getPlayerList().getPlayer(owner);
+        CompanionEntity companion=LIVE.get(owner);
+        return player!=null&&player.isAlive()&&companion!=null&&!companion.isRemoved()
+            &&player.containerMenu instanceof CompanionMenu menu&&menu.views(companion)
+            &&companion.level()==forced.level&&companion.chunkPosition().x()==forced.x
+            &&companion.chunkPosition().z()==forced.z;
+    }
+
+    public static void holdInventory(ServerPlayer player,CompanionEntity companion) {
+        if(!(player.containerMenu instanceof CompanionMenu menu)||!menu.views(companion)||!companion.belongsTo(player))return;
+        keepLoaded(player.getUUID(),(ServerLevel)companion.level(),companion.chunkPosition().x(),companion.chunkPosition().z());
+    }
+
+    private static void keepLoaded(UUID owner,ServerLevel level,int cx,int cz) {
+        Forced previous=FORCED.get(owner);
+        if(previous!=null&&previous.level==level&&previous.x==cx&&previous.z==cz)return;
+        releaseLoading(owner,true);
+        boolean shared=FORCED.values().stream().anyMatch(f->f.level==level&&f.x==cx&&f.z==cz&&f.owned);
+        boolean owned=shared||!level.getForceLoadedChunks().contains(ChunkPos.pack(cx,cz));
+        FORCED.put(owner,new Forced(level,cx,cz,ticks,owned));
+        if(owned)level.setChunkForced(cx,cz,true);
+    }
+
+    private static void releaseLoading(UUID owner) { releaseLoading(owner,false); }
+    private static void releaseLoading(UUID owner,boolean force) {
+        Forced pending=FORCED.get(owner);
+        if(!force&&pending!=null&&inventoryKeepsLoaded(owner,pending))return;
         Forced forced = FORCED.remove(owner);
         if (forced == null || !forced.owned) return;
         boolean shared = FORCED.values().stream().anyMatch(f -> f.level == forced.level && f.x == forced.x && f.z == forced.z);
@@ -184,12 +211,7 @@ public final class CompanionManager {
             if (ticks < RETRY_AFTER.getOrDefault(owner, 0)) return null;
             for (ServerLevel level : active.getAllLevels()) if (level.dimension().identifier().toString().equals(record.dimension)) {
                 int cx = (int) Math.floor(record.x / 16), cz = (int) Math.floor(record.z / 16);
-                if (!FORCED.containsKey(owner)) {
-                    boolean shared = FORCED.values().stream().anyMatch(f -> f.level == level && f.x == cx && f.z == cz && f.owned);
-                    boolean owned = shared || !level.getForceLoadedChunks().contains(ChunkPos.pack(cx, cz));
-                    FORCED.put(owner, new Forced(level, cx, cz, ticks, owned));
-                    if (owned) level.setChunkForced(cx, cz, true);
-                }
+                keepLoaded(owner,level,cx,cz);
                 level.getChunk(cx, cz);
                 CompanionEntity restored = LIVE.get(owner);
                 return restored != null && !restored.isRemoved() ? restored : null;
@@ -210,7 +232,7 @@ public final class CompanionManager {
     public static CompanionEntity control(ServerPlayer player, String action, Vec3 target) {
         CompanionEntity companion = ensure(player);
         if (companion == null) {
-            if (action.equals("come") || action.equals("follow")) { PENDING.put(player.getUUID(), action); return null; }
+            if (action.equals("come") || action.equals("follow") || action.equals("menu")) { PENDING.put(player.getUUID(), action); return null; }
             throw new IllegalArgumentException("伙伴正在加载，请稍候；可用 /伙伴 come 在加载后自动召回。");
         }
         PENDING.remove(player.getUUID());
@@ -221,7 +243,7 @@ public final class CompanionManager {
                 if (companion.level() != player.level() || companion.distanceToSqr(player) > 32 * 32) recall(player, companion);
             }
             case "stay" -> companion.setMode(CompanionEntity.STAY);
-            case "come" -> { if (companion.isCarried()) companion.release(player); recall(player, companion); }
+            case "come" -> { if (companion.isCarried()) companion.releaseForUnload(player); else recall(player, companion); }
             case "carry" -> companion.carry(player);
             case "drop" -> companion.release(player);
             case "menu" -> companion.openInventory(player);
@@ -250,7 +272,7 @@ public final class CompanionManager {
         companion.cancelActivities("伙伴已召回"); CompanionSeating.clear(companion);
         Vec3 position = safePosition(player);
         player.level().getChunk(BlockPos.containing(position).getX() >> 4, BlockPos.containing(position).getZ() >> 4);
-        companion.getNavigation().stop();
+        companion.travel.stop();
         if (companion.level() != player.level()) {
             if (!companion.teleportTo(player.level(), position.x, position.y, position.z, Set.of(), player.getYRot(), 0, false)) return;
         } else companion.teleportTo(position.x, position.y, position.z);
@@ -292,11 +314,14 @@ public final class CompanionManager {
         result.addProperty("scale", companion.getScale()); result.addProperty("dimension", companion.level().dimension().identifier().toString());
         result.addProperty("proactive_guard",companion.proactiveGuard()); result.addProperty("protect_named",companion.protectNamed()); result.addProperty("active_hotbar",companion.inventory.activeSlot()+1);
         result.addProperty("guard_enabled",companion.guardEnabled()); result.addProperty("guard_radius",companion.guardRadius());
+        result.addProperty("pursuit_radius",companion.combat.pursuitRadius());
+        result.addProperty("recovery_count",companion.recovery.count());result.addProperty("last_recovery_reason",companion.recovery.reason());
         result.addProperty("resting",companion.isResting()); result.addProperty("waving",companion.isWaving());
         result.addProperty("selected_hotbar",companion.inventory.selected()+1);
         result.addProperty("work_slot",companion.inventory.workSlot());
         result.addProperty("positioned_seat",CompanionSeating.isPositioned(companion));
         result.add("work",companion.work.status()); result.add("fishing",companion.fishing.status());
+        result.add("travel",companion.travel.status());
         var target=companion.getTarget();
         if(target!=null) { result.addProperty("guard_target",target.getUUID().toString()); result.addProperty("guard_target_name",target.getName().getString()); }
         JsonArray items=new JsonArray();

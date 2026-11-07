@@ -76,7 +76,8 @@ public final class CompanionConversation {
             JsonObject copy=cached.result.deepCopy();copy.addProperty("deduplicated",true);return copy;
         }
         JsonObject result=action.get();
-        if(!result.has("ok")||result.get("ok").getAsBoolean()) {
+        // Commands may partially mutate the world even if their final branch fails.
+        if(operation.equals("execute_command")||!result.has("ok")||result.get("ok").getAsBoolean()) {
             receipts.put(key,new Receipt(operation,args.deepCopy(),result.deepCopy()));
             while(receipts.size()>256)receipts.remove(receipts.keySet().iterator().next());
         }

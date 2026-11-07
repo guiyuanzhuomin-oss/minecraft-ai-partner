@@ -1,29 +1,33 @@
 # Verification scope
 
-This release reuses the tested 0.6.0 mod JAR and the November 1 companion-host fixes.
+## 0.8.0 public release, 2026-11-07
 
-- Java 25 / Minecraft 26.3 isolated server checks previously covered companion tasks,
-  combat, explosion protection, teleport recovery, conversation epochs, local stop,
-  guarded mutations, and duplicate-request handling.
-- October 27 isolated graphical-client checks covered native host startup/shutdown,
-  real Terra chat, game actions, player-view images with shaders, interruption, player
-  skin fallback, and visible wave/reply synchronization.
-- November 1: 17 focused host checks passed. A real Terra thread was reused across
-  host restart, recalled previous text, and called a restored dynamic game tool.
-  Automatic context was 204 characters in the two measured fixture turns, with a
-  configured maximum of 2400 characters. These counts do not include tool schemas,
-  fixed instructions, requested tool results, images, or accumulated conversation history.
-- The final public package additionally receives offline setup/package checks and a
-  build comparison. It has not received a new graphical-client run after the host fix.
+The release distributes the exact locally tested 0.8.0 mod JAR. A fresh build from
+this public source matched all 71 Java/resource entries byte for byte. SHA-256 is
+`0a4e342c24aca995b9385c0771e77f00ac3d323455fb98d18d3a9ac2af80c1cc`.
 
-Real-inference fixtures use synthetic bridge data and do not access the user's world.
-Runtime logs, test screenshots, world snapshots, personal UUIDs, local paths, and
-stored conversations are intentionally absent from the repository.
+- November 5 isolated Java 25 / Fabric 26.3 server verification passed 11 checks.
+  Coverage includes actual jump and landing physics, faster sprinting, consecutive
+  two-block gaps, following across those gaps without teleport recovery, low-ceiling
+  rejection, command permissions, selectors, relative coordinates and error feedback.
+- November 5 graphical-client verification passed three checks for visible airborne
+  position, command retry deduplication and rejection of incorrect conversation epochs.
+  Ordinary in-game chat was routed to real GPT-6.1 Terra through a resumed existing
+  verifier thread. Weather became clear, the clock reached noon and exactly two
+  diamonds appeared in inventory. The model replied into game chat.
+- The graphical test used the installed mod combination, low render distance and a
+  process-local null audio backend. Audio behavior was outside that test's scope.
+- November 3 verification of the preceding upgrade passed 32 server checks and five
+  client checks covering demolition, crop conversion, aggro, owner-centered defense,
+  trap recovery, remote inventory loading and crosshair placement.
+- The public export passed 20 focused host checks and four portable-installer checks.
+  These offline checks cover the current source, conversation persistence, guarded
+  extension tools and installation/update behavior.
 
-Run `python host_verify.py` and `python -m unittest discover -s tests -v` for offline
-checks. `python host_session_verify.py` explicitly uses the logged-in model account.
-No fixed response latency or universal model context-window size is guaranteed.
+Game validation used disposable worlds. Public validation repeats offline checks
+and compares the fresh build against the tested mod. Runtime logs, screenshots,
+worlds and stored conversations are kept in the developer's local test directories.
 
-Public-export checks: 17 host checks + 4 installer checks passed. Fresh compilation
-matched all 68 JAR entries byte-for-byte. The distributed tested JAR SHA-256 is
-`215a5464fe5ec90f8a3193e2fb54f9fba7a5a90dadb991e6a53128f94558e0c8`.
+Run `python host_verify.py` and `python -m unittest discover -s tests -v` for the
+public offline checks. `python host_session_verify.py` calls the logged-in model
+account and validates a persistent verifier conversation across a host restart.

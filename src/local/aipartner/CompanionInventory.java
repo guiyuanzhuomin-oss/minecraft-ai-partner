@@ -87,7 +87,7 @@ public final class CompanionInventory implements Container {
         return false;
     }
     @Override public void setChanged() { owner.setItemSlot(EquipmentSlot.MAINHAND, items.get(workSlot >= 0 ? workSlot : 27 + activeSlot())); }
-    @Override public boolean stillValid(Player player) { return owner.belongsTo(player) && !owner.isRemoved() && owner.level() == player.level() && owner.distanceToSqr(player) <= 64; }
+    @Override public boolean stillValid(Player player) { return owner.belongsTo(player) && owner.isAlive() && !owner.isRemoved(); }
     @Override public boolean isEmpty() { for (int i=0;i<SIZE;i++) if (!getItem(i).isEmpty()) return false; return true; }
     @Override public void clearContent() { for (int i=0;i<SIZE;i++) setItem(i, ItemStack.EMPTY); }
     public void save(ValueOutput output) { ContainerHelper.saveAllItems(output, items); output.putInt("Selected", selected); }

@@ -50,6 +50,7 @@ public final class CompanionMenu extends AbstractContainerMenu {
         addDataSlots(data);
     }
     public int setting(int index) { return data.get(index); }
+    public boolean views(CompanionEntity entity) { return companion==entity; }
     @Override public boolean stillValid(Player player) { return companion == null || inventory.stillValid(player); }
     @Override public boolean clickMenuButton(Player player, int id) {
         if (companion==null || !(player instanceof ServerPlayer owner) || !stillValid(player)) return false;

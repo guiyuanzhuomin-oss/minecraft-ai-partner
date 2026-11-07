@@ -106,6 +106,10 @@ def main():
         print("Prepared installed game + loader + library + Fabric API classpath")
         return
     classes = ROOT / "build/classes"
+    if classes.exists():
+        if classes.is_symlink() or not classes.resolve().is_relative_to((ROOT / "build").resolve()):
+            raise RuntimeError("Refusing to clean a classes directory outside this build workspace")
+        shutil.rmtree(classes)
     # Fabric makes these exact menu signatures public when the game loads.
     # Compile-only stubs mirror that access; the original game JAR stays unchanged.
     stubs = ROOT / "build/compile-api"
@@ -121,7 +125,7 @@ def main():
         raise SystemExit(result.returncode)
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
-    target = dist / "ai-partner-bridge-0.6.0+26.3.jar"
+    target = dist / "ai-partner-bridge-0.8.0+26.3.jar"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as jar:
         for path in classes.rglob("*.class"):
             jar.write(path, path.relative_to(classes).as_posix())

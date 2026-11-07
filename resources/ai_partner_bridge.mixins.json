@@ -6,8 +6,6 @@
   "mixins": [
     "EntityCarryMixin",
     "CompanionPassengerSyncMixin",
-    "CompanionTargetMixin",
-    "CompanionBrainTargetMixin",
     "ExplosionProtectionMixin",
     "ProjectileWeaponAccess",
     "CompanionProjectileMixin",

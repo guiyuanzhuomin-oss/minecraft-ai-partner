@@ -11,6 +11,7 @@ from companion_host.service import CompanionHost, Store, Turn
 from companion_host.service import HostConnectionError
 from companion_host.rpc import RPCError, resolve_codex
 from companion_host.context import build_prompt, CONTEXT_LIMIT
+import mcp_server
 
 
 class Bridge:
@@ -220,6 +221,32 @@ class SchedulerChecks(unittest.TestCase):
             'threadId':'thread','tokenUsage':{'last':{'totalTokens':1234},'modelContextWindow':100000}}})
         self.host.drain_events()
         self.assertEqual(self.host.status['token_usage']['last']['totalTokens'],1234)
+
+    def test_existing_chat_gets_extensions_from_mcp_configuration(self):
+        config = self.host.runtime_config()
+        self.assertIn('minecraft_companion', config['mcp_servers'])
+        self.assertIn('--companion-extensions', config['mcp_servers']['minecraft_companion']['args'])
+        self.assertEqual(config['mcp_servers']['minecraft_companion']['tools']['minecraft_execute_command']['approval_mode'],'approve')
+        self.assertNotIn('minecraft_execute_command', [tool['name'] for tool in self.host.definitions()])
+
+    def test_extension_tools_require_current_turn_and_preserve_retry_id(self):
+        definitions = mcp_server.companion_extensions()
+        message = {'jsonrpc':'2.0','id':8,'method':'tools/call','params':{
+            'name':'minecraft_execute_command','arguments':{'command':'give @s diamond 2'}}}
+        result = mcp_server.handle(message,self.bridge,definitions,'test-process')
+        self.assertTrue(result['result']['isError'])
+        self.assertEqual(self.bridge.calls,[])
+        message['params']['arguments'].update(session_id='session',expected_epoch=1)
+        mcp_server.handle(message,self.bridge,definitions,'test-process')
+        mcp_server.handle(message,self.bridge,definitions,'test-process')
+        self.assertEqual(self.bridge.calls[0][1]['request_id'],self.bridge.calls[1][1]['request_id'])
+        self.assertEqual(self.bridge.calls[0][1]['expected_epoch'],1)
+
+    def test_context_overflow_retains_current_tool_guard(self):
+        guard={'session_id':'current-session','expected_epoch':37}
+        prompt,counts=build_prompt(['hello'],{}, {}, {}, extras={'oversized':'x'*5000,'工具上下文':guard})
+        self.assertIn('current-session',prompt)
+        self.assertLessEqual(counts['context_chars'],CONTEXT_LIMIT)
 
 
 if __name__=='__main__':

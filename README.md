@@ -6,7 +6,7 @@
 
 ## 下载与安装
 
-到 [Releases](https://github.com/guiyuanzhuomin-oss/minecraft-ai-partner/releases/latest) 下载 `minecraft-ai-partner-0.6.1-windows.zip`，解压到准备长期保留的位置。完整 ZIP 包含模组 JAR、Python 宿主、安装器和源码。仅下载 JAR 可以使用本地伙伴功能，游戏内 AI 对话还需要配套宿主。
+到 [Releases](https://github.com/guiyuanzhuomin-oss/minecraft-ai-partner/releases/latest) 下载 `minecraft-ai-partner-0.8.0-windows.zip`，解压到准备长期保留的位置。完整 ZIP 包含模组 JAR、Python 宿主、安装器和源码。仅下载 JAR 可以使用本地伙伴功能，游戏内 AI 对话还需要配套宿主。
 
 1. 安装并启动过一次 **26.3 + Fabric**，安装对应的 [Fabric API](https://modrinth.com/mod/fabric-api)。使用 Java 25。
 2. 安装 Python 3.11 或以上，以及 [Codex 桌面端](https://developers.openai.com/codex/app/)，在自己的账号中完成登录。当前伙伴固定使用 `gpt-6.1-terra`、low 推理，需要账号能够调用该模型；不能保证所有账号都可用。程序不会向你索要模型 API Key。
@@ -24,10 +24,12 @@ python setup.py --instance "D:\Minecraft\MyInstance"
 
 ## 能做什么
 
-- 实体伙伴：跟随/停留、召回、无敌、抱起/放下、挥手、坐下、物品栏与装备管理。
-- 护卫：在设定范围内主动警戒敌对生物，支持近战/远程攻击以及玩家误伤保护。
+- 实体伙伴支持跟随、停留、召回、无敌、抱起、按准星放下、挥手、坐下、物品栏与装备管理。G可远距离隔墙打开行囊，受困时会自动召回。
+- 赶路与追击会自动疾跑、尝试短跳，支持基础连续平台跳跃。可说“跳一下”“跑快点”“慢慢走”。复杂或超出短跳范围的地形可能触发脱困召回。
+- 游戏内Terra拥有最高游戏指令权限，可按主人对话自行选择当前游戏注册的指令。例如“放晴、调到正午，再给我两颗钻石”。默认执行身份和相对坐标以主人为准，也支持以伙伴为执行者。
+- 护卫以怪物到主人的距离优先选敌，近战追击围绕主人进行。伙伴可吸引反击仇恨并保持无敌，支持近战、远程攻击和玩家误伤保护。
 - 常驻环境能力：接触拾取掉落物、开门；不主动踩压力板或破坏耕地。
-- 有限本地任务：挖矿、砍树、收获补种、收集、取水/岩浆、钓鱼、喂食。任务使用伙伴自己的物品和工具，受到材料、范围与时间限制。
+- 本地任务支持定点拆除、有限混合方块拆除、砍树、收获后补种或换种、收集、取水、取岩浆、钓鱼、喂食。工具、硬度、耐久与掉落采用原版规则。收获可以使用刚收集的作物补种，满包时溢出物品留在地面。
 - 按需看图：说“看看眼前的建筑”，取得**玩家视角**的一帧，包含当前材质与光影。尚无伙伴独立相机或语音聊天。
 - 本地 MCP：可将现有 Codex 对话接入游戏，读取状态与调用伙伴工具；与游戏内独立会话分别管理。
 - 可切换的存档爆炸地形保护；该功能保留原版生物伤害。新存档不默认继承开发者的保护设置。
@@ -52,7 +54,7 @@ python setup.py --instance "D:\Minecraft\MyInstance"
 
 平时只附简短状态，自动附加内容最多 2400 字符。背包、目标、资源和完整环境通过工具按需读取。模型空闲时不发起推理；仍有本地状态轮询。聊天、选中的游戏状态、明确请求的截图会经 Codex 发送给模型服务，并使用你自己的账号额度；它不是离线大模型。
 
-桥接只监听 `127.0.0.1`，首次启动随机生成访问令牌，不需要开放公网端口。宿主只向伙伴模型提供列出的游戏工具，不提供 shell 或任意文件编辑工具。请把生成的 `config/ai-partner-bridge.json`、宿主记忆、日志与截图保留在本机。
+桥接监听 `127.0.0.1`，首次启动随机生成访问令牌。宿主通过动态游戏工具与MCP指令扩展连接Terra，恢复原会话时也会加载扩展。指令和动作附带会话、回合及请求标识，取消旧回合后拒绝迟到动作，重复指令请求复用执行结果。请把生成的 `config/ai-partner-bridge.json`、宿主记忆、日志与截图保留在本机。
 
 安装后的 `config/ai-partner-host.json` 指定 `data_dir`。该目录中的 `status.json` 显示连接状态，`events.jsonl` 记录回合/工具/用量，`memory.json` 保存世界与玩家对应的 thread_id、明确记忆和近期对话。删除它会影响会话接续。游戏聊天不会自动出现在你当前打开的 Codex 聊天窗口中。
 
@@ -75,7 +77,7 @@ python -m unittest discover -s tests -v
 python build.py --instance "D:\Minecraft\.minecraft\versions\Fabric26.3" --jdk "C:\Java\jdk-25"
 ```
 
-构建脚本目前要求该版本目录有**同名 JSON/JAR 及展开后的 libraries 元数据**，依赖在其两层上级的 `libraries` 中，且版本目录的 `mods` 中已有对应 Fabric API。继承式官方启动器元数据或不同实例布局需要先整理 classpath；脚本不是通用启动器。产物为 `dist/ai-partner-bridge-0.6.0+26.3.jar`。
+构建脚本目前要求该版本目录有**同名 JSON/JAR 及展开后的 libraries 元数据**，依赖在其两层上级的 `libraries` 中，且版本目录的 `mods` 中已有对应 Fabric API。继承式官方启动器元数据或不同实例布局需要先整理 classpath；脚本不是通用启动器。产物为 `dist/ai-partner-bridge-0.8.0+26.3.jar`。
 
 已有验证范围与限制见 [验证记录](docs/VERIFICATION.md)，版本变化见 [CHANGELOG](CHANGELOG.md)。开发版本仍可能有兼容问题，使用存档前请保留备份。
 

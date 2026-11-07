@@ -126,8 +126,8 @@ public final class BridgeMod implements ModInitializer {
             byte[] expected = ("Bearer " + config.token).getBytes(StandardCharsets.UTF_8);
             if (!MessageDigest.isEqual(supplied, expected)) { respond(exchange, 401, error("Authentication required")); return; }
             if (!exchange.getRequestMethod().equals("POST")) { respond(exchange, 405, error("Use POST")); return; }
-            byte[] body = exchange.getRequestBody().readNBytes(16385);
-            if (body.length > 16384) { respond(exchange, 413, error("Request too large")); return; }
+            byte[] body = exchange.getRequestBody().readNBytes(262145);
+            if (body.length > 262144) { respond(exchange, 413, error("Request too large")); return; }
             JsonElement parsed = JsonParser.parseString(new String(body, StandardCharsets.UTF_8));
             if (!parsed.isJsonObject()) throw new IllegalArgumentException("Expected a JSON object");
             JsonObject args = parsed.getAsJsonObject();
@@ -136,7 +136,7 @@ public final class BridgeMod implements ModInitializer {
                 JsonObject status = new JsonObject();
                 status.addProperty("ok", true);
                 CompanionConversation.state().entrySet().forEach(e -> status.add(e.getKey(),e.getValue()));
-                status.addProperty("bridge_version", "0.6.0");
+                status.addProperty("bridge_version", "0.8.0");
                 status.addProperty("minecraft_version", "26.3");
                 status.addProperty("world_connected", game != null);
                 status.addProperty("allow_actions", config.allowActions);
@@ -185,13 +185,13 @@ public final class BridgeMod implements ModInitializer {
     }
 
     private JsonObject dispatch(MinecraftServer server, String op, JsonObject args) {
-        if ((args.has("expected_epoch") || args.has("session_id") || args.has("request_id")) && Set.of("say", "set_time", "set_weather", "teleport", "give_item", "companion_control", "companion_task", "set_explosion_protection").contains(op))
+        if ((args.has("expected_epoch") || args.has("session_id") || args.has("request_id")) && Set.of("say", "set_time", "set_weather", "teleport", "give_item", "companion_control", "companion_task", "execute_command", "companion_motion", "set_explosion_protection").contains(op))
             return CompanionConversation.mutate(selectPlayer(server,args),op,args,() -> dispatchUnchecked(server,op,args));
         return dispatchUnchecked(server,op,args);
     }
 
     private JsonObject dispatchUnchecked(MinecraftServer server, String op, JsonObject args) {
-        Set<String> mutations = Set.of("say", "set_time", "set_weather", "teleport", "give_item", "companion_control", "companion_task", "set_explosion_protection");
+        Set<String> mutations = Set.of("say", "set_time", "set_weather", "teleport", "give_item", "companion_control", "companion_task", "execute_command", "companion_motion", "set_explosion_protection");
         if (mutations.contains(op) && !config.allowActions) throw new IllegalArgumentException("Actions disabled in bridge configuration");
         JsonObject result = new JsonObject();
         result.addProperty("ok", true);
@@ -247,11 +247,26 @@ public final class BridgeMod implements ModInitializer {
             result.addProperty("duration_seconds", ticks / 20);
             return result;
         }
-        if (!Set.of("get_inventory", "inspect_nearby", "say", "teleport", "give_item", "companion_status", "companion_control", "companion_observe", "companion_task", "get_focus", "companion_capture").contains(op)) throw new IllegalArgumentException("Unknown operation");
+        if (!Set.of("get_inventory", "inspect_nearby", "say", "teleport", "give_item", "companion_status", "companion_control", "companion_observe", "companion_task", "get_focus", "companion_capture", "execute_command", "companion_motion").contains(op)) throw new IllegalArgumentException("Unknown operation");
         ServerPlayer player = selectPlayer(server, args);
         result.addProperty("player", player.getName().getString());
         result.addProperty("conversation_epoch", CompanionConversation.epoch(player));
         switch (op) {
+            case "execute_command" -> {
+                JsonObject executed = CompanionCommands.execute(player, string(args,"command",""), string(args,"actor","player"));
+                executed.entrySet().forEach(entry -> result.add(entry.getKey(),entry.getValue()));
+            }
+            case "companion_motion" -> {
+                CompanionEntity companion = CompanionManager.existing(player);
+                String action = string(args,"action","");
+                if (action.equals("jump")) {
+                    companion.cancelActivities("主人要求跳跃");
+                    companion.combat.stop();
+                    companion.setResting(false);
+                    companion.travel.jump();
+                } else companion.travel.setPace(action);
+                result.add("travel",companion.travel.status());
+            }
             case "companion_capture" -> {
                 if (!CompanionConversation.isOwner(player)) throw new IllegalArgumentException("Capture requires the local singleplayer owner");
                 result.add("capture", CompanionVision.capture(player));

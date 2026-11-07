@@ -19,7 +19,7 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.*;
 
-/** Explicit, bounded survival jobs. Never loads chunks or interacts with arbitrary blocks. */
+/** Explicit, bounded survival jobs; world changes use vanilla player interactions. */
 public final class CompanionWork {
     public static final int MAX_RADIUS=16, MAX_COUNT=64, MAX_TICKS=12000;
     private final CompanionEntity c;
@@ -28,6 +28,7 @@ public final class CompanionWork {
     private final ArrayDeque<BlockPos> queue=new ArrayDeque<>();
     private String action="",state="idle",reason="",filter="",entityUuid="";
     private int radius,requested,done,ticks,stuck,delay;
+    private int harvested,planted,unplanted;
     private float progress;
     private Block block;
     public CompanionWork(CompanionEntity c) { this.c=c; }
@@ -41,13 +42,14 @@ public final class CompanionWork {
         BlockPos center=target==null?c.blockPosition():target;
         if(!c.level().hasChunkAt(center)||c.distanceToSqr(Vec3.atCenterOf(center))>256) throw new IllegalArgumentException("目标必须已加载且在伙伴16格内");
         BlockState initial=c.level().getBlockState(center);
-        if(action.equals("mine")&&!safe(center)) throw new IllegalArgumentException("目标不可安全开采");
+        if(action.equals("mine")&&!safe(center,"single".equals(filter)||"any".equals(filter))) throw new IllegalArgumentException("目标不可破坏；拆除容器请显式使用 filter=single 或 any");
         if(action.equals("chop")&&!initial.is(BlockTags.LOGS)) throw new IllegalArgumentException("砍树目标必须是原木");
         cancel("开始新工作"); this.action=action; this.origin=center.immutable(); this.target=null; this.radius=radius;requested=count;
         this.filter=filter==null?"":filter;this.entityUuid=entityUuid==null?"":entityUuid;
-        done=ticks=stuck=delay=0;progress=0;block=initial.getBlock();queue.clear();fed.clear();skippedItems.clear();
+        done=ticks=stuck=delay=harvested=planted=unplanted=0;progress=0;block=initial.getBlock();queue.clear();fed.clear();skippedItems.clear();
         actor=new CompanionActor(c);c.combat.stop();c.setResting(false);state="running";reason="正在工作";
-        if(action.equals("mine")||action.equals("chop")) connected(center);
+        if(action.equals("mine")&&this.filter.equals("single")) {queue.add(center);requested=1;}
+        else if(action.equals("mine")||action.equals("chop")) connected(center);
         else if(!action.equals("collect")&&!action.equals("feed")) {
             BlockPos.betweenClosed(center.offset(-radius,-radius,-radius),center.offset(radius,radius,radius)).forEach(p->{if(inRange(p)&&candidate(p))queue.add(p.immutable());});
             var sorted=new ArrayList<>(queue); sorted.sort(Comparator.comparingDouble(p->p.distSqr(center))); queue.clear();queue.addAll(sorted);
@@ -56,22 +58,25 @@ public final class CompanionWork {
     }
     private boolean inRange(BlockPos p) { return p.distSqr(origin)<=radius*radius && c.level().hasChunkAt(p); }
     private boolean safe(BlockPos p) {
+        return safe(p,action.equals("mine")&&(filter.equals("single")||filter.equals("any")));
+    }
+    private boolean safe(BlockPos p,boolean explicitDemolition) {
         BlockState s=c.level().getBlockState(p);
-        return !s.isAir()&&!s.hasBlockEntity()&&s.getDestroySpeed(c.level(),p)>=0;
+        return !s.isAir()&&!(s.getBlock() instanceof LiquidBlock)&&(!s.hasBlockEntity()||explicitDemolition)&&s.getDestroySpeed(c.level(),p)>=0;
     }
     private void connected(BlockPos start) {
         Set<BlockPos> seen=new HashSet<>();ArrayDeque<BlockPos> pending=new ArrayDeque<>();pending.add(start);
         while(!pending.isEmpty()&&queue.size()<256) {
             BlockPos p=pending.remove();if(!seen.add(p)||!inRange(p)||!safe(p))continue;
-            BlockState s=c.level().getBlockState(p);if(action.equals("chop")?!s.is(BlockTags.LOGS):s.getBlock()!=block)continue;
+            BlockState s=c.level().getBlockState(p);if(action.equals("chop")?!s.is(BlockTags.LOGS):!filter.equals("any")&&s.getBlock()!=block)continue;
             queue.add(p);for(Direction d:Direction.values())pending.add(p.relative(d));
         }
     }
     private boolean candidate(BlockPos p) {
         BlockState s=c.level().getBlockState(p);
         if(action.startsWith("fill_")) return s.getFluidState().isSource()&&s.getFluidState().is(action.equals("fill_water")?FluidTags.WATER:FluidTags.LAVA)&&!s.hasBlockEntity();
-        if(action.equals("farm")) return (s.getBlock() instanceof CropBlock crop&&crop.isMaxAge(s)) || (filter.equals("plant")&&(s.is(Blocks.FARMLAND)||s.is(Blocks.DIRT)||s.is(Blocks.GRASS_BLOCK))&&c.level().getBlockState(p.above()).isAir());
-        return safe(p)&&(action.equals("chop")?s.is(BlockTags.LOGS):s.getBlock()==block);
+        if(action.equals("farm")) return (!plantOnly()&&s.getBlock() instanceof CropBlock crop&&crop.isMaxAge(s)) || (plantOnly()&&(s.is(Blocks.FARMLAND)||s.is(Blocks.DIRT)||s.is(Blocks.GRASS_BLOCK))&&c.level().getBlockState(p.above()).isAir());
+        return safe(p)&&(action.equals("chop")?s.is(BlockTags.LOGS):filter.equals("single")||filter.equals("any")||s.getBlock()==block);
     }
     public boolean tick(ServerPlayer owner) {
         if(!isActive())return false;
@@ -90,9 +95,7 @@ public final class CompanionWork {
             if(actor.bucket(target,slot))done++;next();delay=10;
         } else if(action.equals("farm"))farm();
         else {
-            if(!hasOutputRoom()){finish("failed","背包需要空位才能继续开采");return false;}
             int slot=bestTool(c.level().getBlockState(target));
-            if(c.level().getBlockState(target).requiresCorrectToolForDrops()&&slot<0){finish("failed","缺少可获得掉落物的正确工具");return false;}
             c.inventory.equipForWork(slot);progress+=actor.progress(target,slot);c.swing(InteractionHand.MAIN_HAND,net.minecraft.world.item.component.SwingAnimation.DEFAULT);
             ((ServerLevel)c.level()).destroyBlockProgress(c.getId(),target,Math.min(9,(int)(progress*10)));
             if(progress>=1){if(actor.destroy(target,slot))done++;next();delay=5;}
@@ -100,31 +103,50 @@ public final class CompanionWork {
         return isActive();
     }
     private int find(Predicate<ItemStack> predicate){for(int i=0;i<36;i++)if(predicate.test(c.inventory.getItem(i)))return i;return -1;}
-    private boolean hasOutputRoom(){return find(ItemStack::isEmpty)>=0;}
     private int bestTool(BlockState state){int best=-1;float speed=1;for(int i=0;i<36;i++){ItemStack stack=c.inventory.getItem(i);if(stack.isEmpty()|| (state.requiresCorrectToolForDrops()&&!stack.isCorrectToolForDrops(state)))continue;float candidate=stack.getDestroySpeed(state);if(candidate>speed || best<0&&state.requiresCorrectToolForDrops()){best=i;speed=candidate;}}return best;}
     private boolean approach(Vec3 point,BlockPos p) {
         if(!c.level().noCollision(c,c.getBoundingBox())){if(++stuck>100){next();stuck=0;}return false;}
         if(c.distanceToSqr(point)>9) {
             if(++stuck>400){reason="跳过无法靠近的目标";next();stuck=0;}
-            else if(stuck%20==1)c.getNavigation().moveTo(point.x,point.y,point.z,1.0);
+            else if(stuck%20==1)c.travel.moveTo(point,1.0);
             return false;
         }
         var hit=c.level().clip(new ClipContext(c.getEyePosition(),point,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,c));
         if(hit.getType()!=HitResult.Type.MISS&&!hit.getBlockPos().equals(p)){if(++stuck>100){next();stuck=0;}return false;}
-        c.getNavigation().stop();stuck=0;return true;
+        c.travel.stop();stuck=0;return true;
+    }
+    public boolean needsMovement() { return isActive()&&stuck>0; }
+    private boolean plantOnly() { return filter.equals("plant")||filter.startsWith("plant:"); }
+    private Item requestedSeed() {
+        String seed=filter.startsWith("plant:")?filter.substring(6):filter;
+        return switch(seed) {
+            case "wheat","wheat_seeds","minecraft:wheat_seeds" -> Items.WHEAT_SEEDS;
+            case "beetroot","beetroot_seeds","minecraft:beetroot_seeds" -> Items.BEETROOT_SEEDS;
+            case "carrot","minecraft:carrot" -> Items.CARROT;
+            case "potato","minecraft:potato" -> Items.POTATO;
+            default -> null;
+        };
     }
     private void farm() {
         BlockState s=c.level().getBlockState(target);
         if(s.getBlock() instanceof CropBlock crop&&crop.isMaxAge(s)) {
-            if(!hasOutputRoom()){finish("failed","背包需要空位才能继续收获");return;}
-            Item seed=s.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:s.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:s.is(Blocks.CARROTS)?Items.CARROT:s.is(Blocks.POTATOES)?Items.POTATO:null;
-            int slot=seed==null?-1:find(i->i.is(seed));
-            if(slot<0){reason="跳过缺少补种种子的成熟作物";next();return;}
-            if(actor.destroy(target,-1)){actor.useOn(target.below(),slot);done++;}next();delay=10;
-        }else if(filter.equals("plant")) {
+            Item specified=requestedSeed();
+            Item seed=specified!=null?specified:s.is(Blocks.WHEAT)?Items.WHEAT_SEEDS:s.is(Blocks.BEETROOTS)?Items.BEETROOT_SEEDS:s.is(Blocks.CARROTS)?Items.CARROT:s.is(Blocks.POTATOES)?Items.POTATO:null;
+            // Loot from this very crop can supply its replanting item. Lack of a seed
+            // before harvesting must never prevent the harvest itself.
+            if(actor.destroy(target,-1)) {
+                harvested++;done++;
+                if(!filter.equals("harvest")) {
+                    int slot=seed==null?-1:find(i->i.is(seed));
+                    if(slot>=0&&actor.useOn(target.below(),slot))planted++;else unplanted++;
+                }
+            }
+            next();delay=10;
+        }else if(plantOnly()) {
             if(!s.is(Blocks.FARMLAND)){int hoe=find(i->i.is(Items.WOODEN_HOE)||i.is(Items.STONE_HOE)||i.is(Items.COPPER_HOE)||i.is(Items.IRON_HOE)||i.is(Items.GOLDEN_HOE)||i.is(Items.DIAMOND_HOE)||i.is(Items.NETHERITE_HOE));if(hoe<0){finish("failed","种植需要锄头");return;}actor.useOn(target,hoe);}
-            int seed=find(i->i.is(Items.WHEAT_SEEDS)||i.is(Items.BEETROOT_SEEDS)||i.is(Items.CARROT)||i.is(Items.POTATO));
-            if(seed<0){finish("failed","种植需要种子");return;}if(c.level().getBlockState(target).is(Blocks.FARMLAND)&&actor.useOn(target,seed))done++;next();delay=10;
+            Item specified=requestedSeed();
+            int seed=find(i->specified!=null?i.is(specified):i.is(Items.WHEAT_SEEDS)||i.is(Items.BEETROOT_SEEDS)||i.is(Items.CARROT)||i.is(Items.POTATO));
+            if(seed<0){finish("failed","种植需要指定作物的种子");return;}if(c.level().getBlockState(target).is(Blocks.FARMLAND)&&actor.useOn(target,seed)){done++;planted++;}next();delay=10;
         }else next();
     }
     private boolean collect() {
@@ -150,6 +172,6 @@ public final class CompanionWork {
     private void next(){if(target!=null)((ServerLevel)c.level()).destroyBlockProgress(c.getId(),target,-1);target=null;progress=0;}
     public void pause(){if(actor!=null)actor.close();progress=0;if(target!=null)((ServerLevel)c.level()).destroyBlockProgress(c.getId(),target,-1);}
     public void cancel(String why){if(isActive())finish("cancelled",why);}
-    private void finish(String s,String why){next();if(actor!=null)actor.close();c.getNavigation().stop();state=s;reason=why;}
-    public JsonObject status(){JsonObject j=new JsonObject();j.addProperty("active",isActive());j.addProperty("state",state);j.addProperty("action",action);j.addProperty("reason",reason);j.addProperty("completed",done);j.addProperty("requested",requested);j.addProperty("radius",radius);j.addProperty("elapsed_ticks",ticks);j.addProperty("max_ticks",MAX_TICKS);if(target!=null){JsonObject p=new JsonObject();p.addProperty("x",target.getX());p.addProperty("y",target.getY());p.addProperty("z",target.getZ());j.add("target",p);}return j;}
+    private void finish(String s,String why){next();if(actor!=null)actor.close();c.travel.stop();state=s;reason=why+(action.equals("farm")?"；收获"+harvested+"，种植"+planted+"，未补种"+unplanted:"");}
+    public JsonObject status(){JsonObject j=new JsonObject();j.addProperty("active",isActive());j.addProperty("state",state);j.addProperty("action",action);j.addProperty("reason",reason);j.addProperty("completed",done);j.addProperty("requested",requested);j.addProperty("radius",radius);j.addProperty("elapsed_ticks",ticks);j.addProperty("max_ticks",MAX_TICKS);if(action.equals("farm")){j.addProperty("harvested",harvested);j.addProperty("planted",planted);j.addProperty("unplanted",unplanted);}if(target!=null){JsonObject p=new JsonObject();p.addProperty("x",target.getX());p.addProperty("y",target.getY());p.addProperty("z",target.getZ());j.add("target",p);}return j;}
 }

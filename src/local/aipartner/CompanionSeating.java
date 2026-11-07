@@ -30,7 +30,7 @@ public final class CompanionSeating {
     public static void stand(CompanionEntity companion) {
         clear(companion);
         companion.setResting(false);
-        companion.getNavigation().stop();
+        companion.travel.stop();
     }
 
     public static void sitAt(ServerPlayer player, CompanionEntity companion) {
@@ -115,7 +115,7 @@ public final class CompanionSeating {
     private static void prepare(CompanionEntity companion) {
         clear(companion);
         companion.combat.stop();
-        companion.getNavigation().stop();
+        companion.travel.stop();
         companion.setTarget(null);
     }
 
