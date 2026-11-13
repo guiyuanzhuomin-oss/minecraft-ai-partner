@@ -1,5 +1,25 @@
 # Verification scope
 
+## 0.9.0 public release, 2026-11-13
+
+- The locally installed private build passed 15 isolated server checks, including
+  placement and inventory consumption, item frame, water bucket, thrown items,
+  food effects, bow ammunition, chest transfer, crafting and cancellation, saved
+  ender chest, milking, and MCP dispatch.
+- Its graphical client received ordinary in-game chat through an existing Terra
+  verifier thread; the companion placed one gold block and consumed exactly one
+  from its own inventory. The checks used a disposable world.
+- The public source builds a separate JAR with a vanilla wide Steve texture. A
+  file-by-file comparison against that tested private build showed only the
+  renderer class changed and the personal skin resource removed. It is therefore
+  a distinct JAR, not a byte-identical copy of the private one.
+- The public JAR was also launched in an isolated graphical client with the
+  installed mod combination; the vanilla texture and visible companion were
+  checked. The public host passed 20 offline checks and the installer four.
+- Release packaging checks the current source tree, nested JAR and ZIP for the
+  private skin, local configuration, user paths, credentials and saved worlds.
+  No real account information or user save is included in the release.
+
 ## 0.8.0 public release, 2026-11-07
 
 The release distributes the exact locally tested 0.8.0 mod JAR. A fresh build from

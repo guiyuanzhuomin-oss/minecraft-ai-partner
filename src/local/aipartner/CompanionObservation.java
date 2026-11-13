@@ -23,14 +23,16 @@ public final class CompanionObservation {
         out.addProperty("yaw",c.getYRot()); out.addProperty("pitch",c.getXRot());
         out.addProperty("scope","伙伴眼睛的射线与周围可见目标；不含被墙遮挡的资源，不是图像。");
         var gaze=c.level().clip(new ClipContext(c.getEyePosition(),c.getEyePosition().add(c.getViewVector(1).scale(radius)),ClipContext.Block.OUTLINE,ClipContext.Fluid.SOURCE_ONLY,c));
-        if(gaze.getType()==HitResult.Type.BLOCK) out.add("looking_at",block(c,gaze.getBlockPos()));
+        if(gaze.getType()==HitResult.Type.BLOCK) {JsonObject looking=block(c,gaze.getBlockPos());looking.addProperty("face",gaze.getDirection().getName());out.add("looking_at",looking);}
         List<BlockPos> candidates=new ArrayList<>(); BlockPos origin=c.blockPosition();
         for(BlockPos p:BlockPos.betweenClosed(origin.offset(-radius,-radius,-radius),origin.offset(radius,radius,radius))) {
             if(p.distSqr(origin)>radius*radius || !c.level().hasChunkAt(p)) continue;
             var s=c.level().getBlockState(p); String id=BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath();
             var fluid=s.getFluidState();
             if(s.is(BlockTags.LOGS) || s.getBlock() instanceof CropBlock || s.getBlock() instanceof FarmlandBlock
-                || s.getBlock() instanceof DoorBlock || id.endsWith("_ore") || id.equals("ancient_debris")
+                || s.hasBlockEntity() || s.getBlock() instanceof DoorBlock || s.getBlock() instanceof CraftingTableBlock
+                || s.getBlock() instanceof AnvilBlock || s.getBlock() instanceof LeverBlock || s.getBlock() instanceof ButtonBlock
+                || id.endsWith("_ore") || id.equals("ancient_debris")
                 || fluid.isSource() && (fluid.is(FluidTags.WATER)||fluid.is(FluidTags.LAVA))) candidates.add(p.immutable());
         }
         candidates.sort(Comparator.comparingDouble(p->p.distSqr(origin)));
@@ -41,7 +43,7 @@ public final class CompanionObservation {
             blocks.add(block(c,p));
         }
         out.add("visible_blocks",blocks); out.addProperty("blocks_truncated",truncated);
-        var entities=c.level().getEntities(c,c.getBoundingBox().inflate(radius),e->e.isAlive() && (e instanceof Mob || e instanceof ItemEntity || e instanceof net.minecraft.world.entity.decoration.Cushion));
+        var entities=c.level().getEntities(c,c.getBoundingBox().inflate(radius),e->e.isAlive() && !(e instanceof net.minecraft.world.entity.projectile.Projectile));
         entities.sort(Comparator.comparingDouble(c::distanceToSqr)); JsonArray nearby=new JsonArray();
         for(Entity e:entities) {
             if(nearby.size()>=limit) break;
@@ -54,6 +56,7 @@ public final class CompanionObservation {
             nearby.add(j);
         }
         out.add("visible_entities",nearby); out.add("work",c.work.status()); out.add("fishing",c.fishing.status());
+        out.add("interaction",c.interaction.status());
         return out;
     }
     private static boolean visible(CompanionEntity c,Vec3 to,BlockPos target) {

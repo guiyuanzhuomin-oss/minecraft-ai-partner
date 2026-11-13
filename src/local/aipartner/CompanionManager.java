@@ -62,6 +62,7 @@ public final class CompanionManager {
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> { if (active == level.getServer() && entity instanceof CompanionEntity companion) loaded(companion); });
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
             if (entity instanceof CompanionEntity companion && companion.ownerId() != null && LIVE.get(companion.ownerId()) == companion) {
+                companion.interaction.cancel("伙伴区块卸载");
                 remember(companion); LIVE.remove(companion.ownerId());
             }
         });
@@ -321,6 +322,7 @@ public final class CompanionManager {
         result.addProperty("work_slot",companion.inventory.workSlot());
         result.addProperty("positioned_seat",CompanionSeating.isPositioned(companion));
         result.add("work",companion.work.status()); result.add("fishing",companion.fishing.status());
+        result.add("interaction",companion.interaction.status());
         result.add("travel",companion.travel.status());
         var target=companion.getTarget();
         if(target!=null) { result.addProperty("guard_target",target.getUUID().toString()); result.addProperty("guard_target_name",target.getName().getString()); }

@@ -14,7 +14,7 @@ public final class CompanionSafety {
         return entity instanceof Player || entity instanceof CompanionEntity || (entity instanceof TamableAnimal pet && pet.isTame());
     }
     public static boolean fromCompanion(Entity source) {
-        return source instanceof CompanionEntity || (source instanceof CompanionProjectile shot && shot.partnerProjectile())
+        return source instanceof CompanionEntity || source instanceof CompanionUseActor || (source instanceof CompanionProjectile shot && shot.partnerProjectile())
             || (source instanceof Projectile shot && shot.getOwner() instanceof CompanionEntity)
             || (source instanceof AreaEffectCloud cloud && cloud.getOwner() instanceof CompanionEntity);
     }

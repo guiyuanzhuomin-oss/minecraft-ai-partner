@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "ai_partner_bridge",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "name": "AI 伙伴 · Codex Bridge",
   "description": "Friendly Codex companion with inventory, equipment, guard AI, emotes, target context and local MCP tools.",
   "authors": [

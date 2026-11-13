@@ -15,7 +15,7 @@ import zipfile
 from companion_host.rpc import resolve_codex
 
 ROOT = Path(__file__).resolve().parent
-JAR_NAME = 'ai-partner-bridge-0.8.0+26.3.jar'
+JAR_NAME = 'ai-partner-bridge-0.9.0+26.3.jar'
 
 
 def sha256(path):

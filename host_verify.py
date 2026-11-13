@@ -227,6 +227,9 @@ class SchedulerChecks(unittest.TestCase):
         self.assertIn('minecraft_companion', config['mcp_servers'])
         self.assertIn('--companion-extensions', config['mcp_servers']['minecraft_companion']['args'])
         self.assertEqual(config['mcp_servers']['minecraft_companion']['tools']['minecraft_execute_command']['approval_mode'],'approve')
+        for name in ('minecraft_companion_interact', 'minecraft_companion_menu'):
+            self.assertEqual(config['mcp_servers']['minecraft_companion']['tools'][name]['approval_mode'],'approve')
+            self.assertIn(name, [tool['name'] for tool in mcp_server.companion_extensions()])
         self.assertNotIn('minecraft_execute_command', [tool['name'] for tool in self.host.definitions()])
 
     def test_extension_tools_require_current_turn_and_preserve_retry_id(self):
@@ -253,6 +256,5 @@ if __name__=='__main__':
     result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(SchedulerChecks))
     report={'passed':result.wasSuccessful(),'checks':result.testsRun,'failures':len(result.failures),'errors':len(result.errors),
             'scope':'Synthetic transport race checks; actual Terra/game validation in separate reports.'}
-    Path('dist').mkdir(exist_ok=True)
     Path('dist/host-verification-0.6.0.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     raise SystemExit(0 if result.wasSuccessful() else 1)

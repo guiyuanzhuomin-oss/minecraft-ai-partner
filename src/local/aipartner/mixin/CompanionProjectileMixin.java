@@ -9,9 +9,11 @@ import org.spongepowered.asm.mixin.injection.callback.*;
 @Mixin(Projectile.class)
 public abstract class CompanionProjectileMixin implements CompanionProjectile {
     @Unique private boolean partnerShot;
+    @ModifyVariable(method="setOwner(Lnet/minecraft/world/entity/Entity;)V",at=@At("HEAD"),argsOnly=true)
+    private Entity visibleCompanionOwner(Entity owner) { return owner instanceof CompanionUseActor actor ? actor.companion : owner; }
     @Override public boolean partnerProjectile() { return partnerShot; }
     @Inject(method="setOwner(Lnet/minecraft/world/entity/Entity;)V",at=@At("HEAD"))
-    private void markOwner(Entity owner,CallbackInfo ci) { if(owner instanceof CompanionEntity) partnerShot=true; }
+    private void markOwner(Entity owner,CallbackInfo ci) { if(owner instanceof CompanionEntity || owner instanceof CompanionUseActor) partnerShot=true; }
     @Inject(method="addAdditionalSaveData",at=@At("TAIL"))
     private void save(ValueOutput output,CallbackInfo ci) { if(partnerShot) output.putBoolean("CompanionSafeProjectile",true); }
     @Inject(method="readAdditionalSaveData",at=@At("TAIL"))

@@ -20,11 +20,11 @@ public final class CompanionRecovery {
         if(owner==null||owner.level()!=c.level()||!owner.isAlive()||c.isCarried()||c.isPassenger()
             ||c.isResting()||c.travel.isJumping()||owner.containerMenu instanceof CompanionMenu) {reset();return;}
         boolean obstructed=!c.level().noBlockCollision(c,c.getBoundingBox().deflate(.01));
-        boolean idle=!c.work.isActive()&&!c.fishing.isActive()&&c.getTarget()==null;
+        boolean idle=!c.work.isActive()&&!c.fishing.isActive()&&!c.interaction.isActive()&&c.getTarget()==null;
         boolean follow=idle&&c.mode()==CompanionEntity.FOLLOW
             &&(c.distanceToSqr(owner)>6.25||Math.abs(c.getY()-owner.getY())>1.5);
         boolean moving=obstructed||follow||idle&&c.mode()==CompanionEntity.MOVE||!c.getNavigation().isDone()
-            ||c.work.needsMovement()||c.combat.needsMovement();
+            ||c.work.needsMovement()||c.interaction.needsMovement()||c.combat.needsMovement();
         if(!moving||cooldown>0) {reset();return;}
         Vec3 goal=c.getTarget()!=null?c.getTarget().position():owner.position();
         double distance=c.position().distanceToSqr(goal);

@@ -15,3 +15,5 @@
 **/ai-partner-host-backups/
 **/ai-partner-frames/
 **/saves/
+# Personal companion skin must stay outside the public source tree.
+/resources/assets/ai_partner_bridge/textures/entity/codex.png

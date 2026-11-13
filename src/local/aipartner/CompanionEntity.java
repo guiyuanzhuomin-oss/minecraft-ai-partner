@@ -44,12 +44,14 @@ public final class CompanionEntity extends PathfinderMob implements ExtendedMenu
     public final CompanionCombat combat = new CompanionCombat(this);
     public final CompanionAmbient ambient = new CompanionAmbient(this);
     public final CompanionWork work = new CompanionWork(this);
+    public final CompanionInteraction interaction = new CompanionInteraction(this);
     public final CompanionFishing fishing = new CompanionFishing(this);
     public final CompanionRecovery recovery = new CompanionRecovery(this);
     public final CompanionTravel travel = new CompanionTravel(this);
     private Vec3 destination;
     private int speechTicks, blockedTicks, waveTicks;
     private BlockPos campfire;
+    private boolean acceptingItemEffect;
 
     public CompanionEntity(EntityType<? extends CompanionEntity> type, Level level) {
         super(type, level);
@@ -104,7 +106,7 @@ public final class CompanionEntity extends PathfinderMob implements ExtendedMenu
     public void setGuardRadius(int value) { if(value<4 || value>24) throw new IllegalArgumentException("Guard radius must be 4..24"); entityData.set(RADIUS,value); }
     public boolean isResting() { return entityData.get(REST) && !entityData.get(DEFENDING) && !isCarried(); }
     public void setResting(boolean value) { if(value) setMode(STAY); else CompanionSeating.clear(this); entityData.set(REST,value); travel.stop(); }
-    public void cancelActivities(String reason) { work.cancel(reason); fishing.cancel(reason); }
+    public void cancelActivities(String reason) { work.cancel(reason); fishing.cancel(reason); interaction.cancel(reason); }
     public boolean isWaving() { return entityData.get(WAVE); }
     public void wave() { waveTicks=60; entityData.set(WAVE,true); }
     public boolean isThreat(Mob mob, ServerPlayer player) {
@@ -113,6 +115,7 @@ public final class CompanionEntity extends PathfinderMob implements ExtendedMenu
     @Override public net.minecraft.world.item.ItemStack getProjectile(net.minecraft.world.item.ItemStack weapon) { return combat.ammo(weapon); }
     public void openInventory(ServerPlayer player) {
         if(!inventory.stillValid(player)) throw new IllegalArgumentException("只能打开自己仍存在的伙伴行囊。");
+        interaction.cancel("主人正在整理伙伴背包");
         travel.stop(); player.openMenu(this);
         CompanionManager.holdInventory(player,this);
     }
@@ -145,9 +148,10 @@ public final class CompanionEntity extends PathfinderMob implements ExtendedMenu
                 if (player == null || player.level() != level()) { cancelActivities("主人不在当前维度"); return; }
                 if (travel.isJumping()) return;
                 inventory.equipForWork(-1);
-                if (guardTick(player)) { work.pause(); fishing.cancel("优先护卫主人，钓鱼已停止"); return; }
+                if (guardTick(player)) { interaction.cancel("优先护卫主人，已停止交互并归还物品"); work.pause(); fishing.cancel("优先护卫主人，钓鱼已停止"); return; }
                 if (player.containerMenu instanceof CompanionMenu) { work.pause(); fishing.cancel("正在整理伙伴背包"); travel.stop(); return; }
                 if (fishing.tick()) return;
+                if (interaction.tick(player)) return;
                 if (work.tick(player)) return;
                 if (isResting()) {
                     travel.stop();
@@ -207,6 +211,7 @@ public final class CompanionEntity extends PathfinderMob implements ExtendedMenu
     @Override public void tick() {
         super.tick();
         if (level().isClientSide()) return;
+        interaction.cooldownTick();
         travel.tick(owner());
         ambient.tick();
         CompanionSeating.tick(this);
@@ -290,7 +295,11 @@ public final class CompanionEntity extends PathfinderMob implements ExtendedMenu
     @Override public boolean isInvulnerableTo(ServerLevel level, DamageSource source) { return true; }
     @Override public void kill(ServerLevel level) { /* This friendly companion cannot be killed. */ }
     @Override public boolean causeFallDamage(double distance, float multiplier, DamageSource source) { return false; }
-    @Override public boolean canBeAffected(MobEffectInstance effect) { return false; }
+    @Override public boolean canBeAffected(MobEffectInstance effect) { return acceptingItemEffect && effect.getEffect().value().isBeneficial(); }
+    public boolean addItemEffect(MobEffectInstance effect) {
+        acceptingItemEffect=true;
+        try{return addEffect(new MobEffectInstance(effect));}finally{acceptingItemEffect=false;}
+    }
     @Override public boolean isPushable() { return false; }
     @Override public boolean isIgnoringBlockTriggers() { return true; }
     @Override public boolean isSteppingCarefully() { return true; }
@@ -299,7 +308,9 @@ public final class CompanionEntity extends PathfinderMob implements ExtendedMenu
     @Override public void checkDespawn() { }
 
     @Override protected void addAdditionalSaveData(ValueOutput output) {
+        interaction.cancel("保存伙伴状态，已归还临时交互物品");
         super.addAdditionalSaveData(output);
+        interaction.save(output);
         output.putString("CompanionOwner", entityData.get(OWNER)); output.putInt("CompanionMode", mode());
         output.putString("TravelPace", travel.pace());
         output.putBoolean("GuardEnabled",guardEnabled()); output.putInt("GuardRadius",guardRadius());
@@ -320,6 +331,7 @@ public final class CompanionEntity extends PathfinderMob implements ExtendedMenu
         setGuardRadius(Math.clamp(radius,4,24));
         setProactiveGuard(input.getBooleanOr("ProactiveGuard",true)); setProtectNamed(input.getBooleanOr("ProtectNamed",true));
         entityData.set(REST,input.getBooleanOr("Resting",false)); inventory.load(input.childOrEmpty("CompanionInventory"));
+        interaction.load(input);
         if (mode() == MOVE) destination = new Vec3(input.getDoubleOr("TargetX", getX()), input.getDoubleOr("TargetY", getY()), input.getDoubleOr("TargetZ", getZ()));
         setNoAi(false); setNoGravity(false); getAttribute(Attributes.SCALE).setBaseValue(1); setPermanentlyInvulnerable(true);
     }

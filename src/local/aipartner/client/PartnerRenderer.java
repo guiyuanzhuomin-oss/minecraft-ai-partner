@@ -12,7 +12,7 @@ import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.world.entity.HumanoidArm;
 
 public final class PartnerRenderer extends HumanoidMobRenderer<CompanionEntity, PartnerRenderState, PartnerModel> {
-    private static final Identifier SKIN = Identifier.parse("ai_partner_bridge:textures/entity/codex.png");
+    private static final Identifier SKIN = new net.minecraft.core.ClientAsset.ResourceTexture(Identifier.withDefaultNamespace("entity/player/wide/steve")).texturePath();
     public PartnerRenderer(EntityRendererProvider.Context context) {
         super(context, new PartnerModel(context.bakeLayer(ModelLayers.PLAYER)), 0.35f);
         addLayer(new HumanoidArmorLayer<>(this, ArmorModelSet.bake(ModelLayers.PLAYER_ARMOR,context.getModelSet(),PartnerModel.Armor::new),context.getEquipmentRenderer()));

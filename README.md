@@ -6,7 +6,7 @@
 
 ## 下载与安装
 
-到 [Releases](https://github.com/guiyuanzhuomin-oss/minecraft-ai-partner/releases/latest) 下载 `minecraft-ai-partner-0.8.0-windows.zip`，解压到准备长期保留的位置。完整 ZIP 包含模组 JAR、Python 宿主、安装器和源码。仅下载 JAR 可以使用本地伙伴功能，游戏内 AI 对话还需要配套宿主。
+到 [Releases](https://github.com/guiyuanzhuomin-oss/minecraft-ai-partner/releases/latest) 下载 `minecraft-ai-partner-0.9.0-windows.zip`，解压到准备长期保留的位置。完整 ZIP 包含模组 JAR、Python 宿主、安装器和源码。仅下载 JAR 可以使用本地伙伴功能，游戏内 AI 对话还需要配套宿主。
 
 1. 安装并启动过一次 **26.3 + Fabric**，安装对应的 [Fabric API](https://modrinth.com/mod/fabric-api)。使用 Java 25。
 2. 安装 Python 3.11 或以上，以及 [Codex 桌面端](https://developers.openai.com/codex/app/)，在自己的账号中完成登录。当前伙伴固定使用 `gpt-6.1-terra`、low 推理，需要账号能够调用该模型；不能保证所有账号都可用。程序不会向你索要模型 API Key。
@@ -20,6 +20,8 @@ python setup.py --instance "D:\Minecraft\MyInstance"
 
 4. 启动游戏并进入单人世界。按 **G** 打开伙伴菜单，可生成/召回伙伴。给本地服务几秒连接时间，按 **T** 输入“你好，向我挥手”。也支持 `@伙伴` 或 `@Codex` 前缀。回复显示在聊天栏和伙伴头顶。
 
+公开版伙伴使用 Minecraft 原版默认外观，不包含维护者的个人伙伴皮肤。
+
 **保留解压目录。** Minecraft 配置会指向其中的 Python 宿主。升级时将新版解压到新目录后再次运行安装命令；安装器会沿用已有会话数据目录。Codex 每次启动/重连都会自动定位当前已安装版本，无需跟着桌面端更新手工改路径。
 
 ## 能做什么
@@ -30,6 +32,7 @@ python setup.py --instance "D:\Minecraft\MyInstance"
 - 护卫以怪物到主人的距离优先选敌，近战追击围绕主人进行。伙伴可吸引反击仇恨并保持无敌，支持近战、远程攻击和玩家误伤保护。
 - 常驻环境能力：接触拾取掉落物、开门；不主动踩压力板或破坏耕地。
 - 本地任务支持定点拆除、有限混合方块拆除、砍树、收获后补种或换种、收集、取水、取岩浆、钓鱼、喂食。工具、硬度、耐久与掉落采用原版规则。收获可以使用刚收集的作物补种，满包时溢出物品留在地面。
+- 生存交互：伙伴能接近目标，从自己的背包放置方块和展示框等实体、使用物品、右键方块或生物，正常消耗数量、耐久和弹药，并归还空桶等容器。可查看和操作箱子、工作台等原版菜单；取消时归还临时材料。告示牌和书的文字编辑及部分模组自定义界面尚未适配。
 - 按需看图：说“看看眼前的建筑”，取得**玩家视角**的一帧，包含当前材质与光影。尚无伙伴独立相机或语音聊天。
 - 本地 MCP：可将现有 Codex 对话接入游戏，读取状态与调用伙伴工具；与游戏内独立会话分别管理。
 - 可切换的存档爆炸地形保护；该功能保留原版生物伤害。新存档不默认继承开发者的保护设置。
@@ -77,10 +80,10 @@ python -m unittest discover -s tests -v
 python build.py --instance "D:\Minecraft\.minecraft\versions\Fabric26.3" --jdk "C:\Java\jdk-25"
 ```
 
-构建脚本目前要求该版本目录有**同名 JSON/JAR 及展开后的 libraries 元数据**，依赖在其两层上级的 `libraries` 中，且版本目录的 `mods` 中已有对应 Fabric API。继承式官方启动器元数据或不同实例布局需要先整理 classpath；脚本不是通用启动器。产物为 `dist/ai-partner-bridge-0.8.0+26.3.jar`。
+构建脚本目前要求该版本目录有**同名 JSON/JAR 及展开后的 libraries 元数据**，依赖在其两层上级的 `libraries` 中，且版本目录的 `mods` 中已有对应 Fabric API。继承式官方启动器元数据或不同实例布局需要先整理 classpath；脚本不是通用启动器。产物为 `dist/ai-partner-bridge-0.9.0+26.3.jar`。
 
 已有验证范围与限制见 [验证记录](docs/VERIFICATION.md)，版本变化见 [CHANGELOG](CHANGELOG.md)。开发版本仍可能有兼容问题，使用存档前请保留备份。
 
 ## 许可
 
-本项目代码与随附伙伴资源按 [MIT](LICENSE) 发布。Minecraft、Fabric、Python、Codex 等第三方产品遵守各自许可，本仓库不打包其运行时、账号、其他模组、光影包或存档。项目由社区维护，与 Mojang、Microsoft 或 OpenAI 没有官方隶属关系。见 [CREDITS](CREDITS.md) 与 [第三方说明](THIRD_PARTY_NOTICES.md)。
+本项目代码按 [MIT](LICENSE) 发布。Minecraft、Fabric、Python、Codex 等第三方产品遵守各自许可，本仓库不打包其运行时、账号、其他模组、光影包或存档。项目由社区维护，与 Mojang、Microsoft 或 OpenAI 没有官方隶属关系。见 [CREDITS](CREDITS.md) 与 [第三方说明](THIRD_PARTY_NOTICES.md)。

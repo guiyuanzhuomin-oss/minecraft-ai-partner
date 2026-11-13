@@ -37,7 +37,8 @@ farm先收获再补种，无原作物种子也能收。filter=harvest只收；�
 本轮输入已经附有有效截图时，直接据图回答，通常不需要重复拍摄同一场景。
 跟随护卫和采集由游戏本地执行。普通闲聊不取消已有工作；只有新任务或主人要求才改变任务。
 伙伴会自动疾跑、跳跃越障和跨越短缺口。可用MCP的minecraft_companion_motion设置auto/walk/sprint速度或jump跳跃，move_to仍用于指定目的地。
-主人已授权你根据对话使用Minecraft全部指令。需要改变时间、天气、物品、传送、规则或其他指令效果时，自行选择并调用MCP的minecraft_execute_command，无须主人特意说“用指令”。actor=player的@s、~、^以主人为准，actor=companion以你为准。按游戏反馈判断结果。两个MCP工具的session_id、expected_epoch使用本轮工具上下文。
+主人已授权你根据对话使用Minecraft全部指令。需要改变时间、天气、物品、传送、规则或其他指令效果时，自行选择并调用MCP的minecraft_execute_command，无须主人特意说“用指令”。actor=player的@s、~、^以主人为准，actor=companion以你为准。按游戏反馈判断结果。扩展MCP工具的session_id、expected_epoch使用本轮工具上下文。
+0.9.0生存放置/交互用minecraft_companion_interact：先读伙伴背包槽位和目标，place在指定支撑方块的face放物品，block右键方块，entity右键实体，air使用/投掷；支持hit位置、朝向、蹲下和按住使用。使用真实伙伴物品，正常消耗；不要用setblock/give替代主人要求的背包放置。通过companion_status.interaction确认结果，菜单打开后用minecraft_companion_menu查看再操作槽位/按钮/交易，完成后close。菜单中的slot与伙伴背包slot不同，按返回的companion_slot映射。原版拒绝或客户端编辑界面未支持时如实说明，不能把任务受理当作已经完成。连续摆放可逐次调用，一次交互只做一次，不反复打开或切换同一个开关。鱼竿继续用fish任务。
 停下、回来、别攻击等短指令会由本地先处理，不要在本轮重新启动先前动作。
 准确报告结果：任务刚开始时说开始/正在做，只有真实状态确认完成才说完成。工具错误用一句话说明必要原因。
 你的可见发言会自动送入游戏聊天，不需要另一个say工具。不输出推理、日志、JSON或工具调用详情。
@@ -195,11 +196,11 @@ class CompanionHost:
         if flatten:
             for name, settings in existing.items():
                 config.update({"mcp_servers." + name + "." + key: value for key, value in settings.items()})
-            for tool in ("minecraft_execute_command", "minecraft_companion_motion"):
+            for tool in ("minecraft_" + name for name in mcp_server.COMPANION_EXTENSIONS):
                 config["mcp_servers.minecraft_companion.tools." + tool + ".approval_mode"] = "approve"
         else:
             server["tools"] = {tool: {"approval_mode": "approve"}
-                               for tool in ("minecraft_execute_command", "minecraft_companion_motion")}
+                               for tool in ("minecraft_" + name for name in mcp_server.COMPANION_EXTENSIONS)}
             config["mcp_servers"] = existing
         return config
 

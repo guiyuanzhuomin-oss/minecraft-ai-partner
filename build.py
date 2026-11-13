@@ -125,7 +125,7 @@ def main():
         raise SystemExit(result.returncode)
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
-    target = dist / "ai-partner-bridge-0.8.0+26.3.jar"
+    target = dist / "ai-partner-bridge-0.9.0+26.3.jar"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as jar:
         for path in classes.rglob("*.class"):
             jar.write(path, path.relative_to(classes).as_posix())
