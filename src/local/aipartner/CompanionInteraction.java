@@ -38,7 +38,7 @@ public final class CompanionInteraction {
     private CompanionUseActor actor() {if(actor==null)actor=new CompanionUseActor(c);return actor;}
 
     public JsonObject start(ServerPlayer owner,JsonObject args) {
-        if(!c.belongsTo(owner)||owner.level()!=c.level()||c.isCarried())throw new IllegalArgumentException("请先放下同一维度的伙伴");
+        if(owner.level()!=c.level()||c.isCarried())throw new IllegalArgumentException("请先放下同一维度的伙伴");
         if(owner.containerMenu instanceof CompanionMenu)throw new IllegalArgumentException("请先关闭伙伴行囊，再安排交互");
         String requested=text(args,"action","block");
         if(!Set.of("place","block","entity","air").contains(requested))throw new IllegalArgumentException("action须为place/block/entity/air");
@@ -65,7 +65,7 @@ public final class CompanionInteraction {
             Entity entity=((ServerLevel)c.level()).getEntity(id);
             if(entity==null||!entity.isAlive()||entity==c||c.distanceToSqr(entity)>32*32)throw new IllegalArgumentException("目标实体不存在或超出32格");
         }
-        c.cancelActivities("收到新的物品交互");c.combat.stop();c.setResting(false);c.travel.stop();
+        c.cancelActivities("收到新的物品交互");c.requestedBy(owner);c.combat.stop();c.setResting(false);c.travel.stop();
         action=requested;slot=chosen;holdTicks=hold;aimFixed=fixed;yaw=y;pitch=p;sneaking=sneak.equals("on");
         block=target;face=side;hit=point;entityId=id;ticks=usedTicks=menuIdle=0;moving=false;
         actor().select(slot);actor.clearFeedback();state="approaching";reason="正在靠近并使用背包物品";

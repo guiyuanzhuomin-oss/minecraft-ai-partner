@@ -62,6 +62,16 @@ class InstallerChecks(unittest.TestCase):
             setup.install(self.instance, root=self.root)
         self.assertEqual(list(self.instance.iterdir()), [])
 
+    def test_1201_package_installs_matching_jar(self):
+        (self.root / 'dist' / setup.JAR_NAME).unlink()
+        jar = self.root / 'dist' / setup.JAR_NAMES['1.20.1']
+        with zipfile.ZipFile(jar, 'w') as archive:
+            archive.writestr('fabric.mod.json', json.dumps({
+                'id': 'ai_partner_bridge', 'depends': {'minecraft': '1.20.1'}}))
+        result = setup.install(self.instance, root=self.root)
+        self.assertEqual(result['minecraft_version'], '1.20.1')
+        self.assertEqual(Path(result['mod']).read_bytes(), jar.read_bytes())
+
     def test_invalid_existing_data_location_is_not_silently_replaced(self):
         settings_file = self.instance / 'config/ai-partner-host.json'
         settings_file.parent.mkdir()

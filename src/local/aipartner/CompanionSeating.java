@@ -84,7 +84,6 @@ public final class CompanionSeating {
     }
 
     private static void checkOwner(ServerPlayer player, CompanionEntity companion) {
-        if (!companion.belongsTo(player)) throw invalid("只能安排自己的伙伴坐下。");
         if (companion.level() != player.level()) throw invalid("请先把伙伴召回到身边。");
         if (companion.isCarried()) throw invalid("请先放下伙伴，再指定座位。");
         if (companion.distanceToSqr(player) > 16 * 16) throw invalid("伙伴需要在你 16 格以内才能指定座位。");

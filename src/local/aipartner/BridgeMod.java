@@ -136,7 +136,7 @@ public final class BridgeMod implements ModInitializer {
                 JsonObject status = new JsonObject();
                 status.addProperty("ok", true);
                 CompanionConversation.state().entrySet().forEach(e -> status.add(e.getKey(),e.getValue()));
-                status.addProperty("bridge_version", "0.9.0");
+                status.addProperty("bridge_version", "0.11.0");
                 status.addProperty("minecraft_version", "26.3");
                 status.addProperty("world_connected", game != null);
                 status.addProperty("allow_actions", config.allowActions);
@@ -185,13 +185,13 @@ public final class BridgeMod implements ModInitializer {
     }
 
     private JsonObject dispatch(MinecraftServer server, String op, JsonObject args) {
-        if ((args.has("expected_epoch") || args.has("session_id") || args.has("request_id")) && Set.of("say", "set_time", "set_weather", "teleport", "give_item", "companion_control", "companion_task", "execute_command", "companion_motion", "companion_interact", "companion_menu", "set_explosion_protection").contains(op))
+        if ((args.has("expected_epoch") || args.has("session_id") || args.has("request_id")) && Set.of("say", "set_time", "set_weather", "teleport", "give_item", "companion_control", "companion_task", "execute_command", "companion_motion", "companion_interact", "companion_menu", "companion_places", "set_explosion_protection").contains(op))
             return CompanionConversation.mutate(selectPlayer(server,args),op,args,() -> dispatchUnchecked(server,op,args));
         return dispatchUnchecked(server,op,args);
     }
 
     private JsonObject dispatchUnchecked(MinecraftServer server, String op, JsonObject args) {
-        Set<String> mutations = Set.of("say", "set_time", "set_weather", "teleport", "give_item", "companion_control", "companion_task", "execute_command", "companion_motion", "companion_interact", "companion_menu", "set_explosion_protection");
+        Set<String> mutations = Set.of("say", "set_time", "set_weather", "teleport", "give_item", "companion_control", "companion_task", "execute_command", "companion_motion", "companion_interact", "companion_menu", "companion_places", "set_explosion_protection");
         if (mutations.contains(op) && !config.allowActions) throw new IllegalArgumentException("Actions disabled in bridge configuration");
         JsonObject result = new JsonObject();
         result.addProperty("ok", true);
@@ -247,11 +247,14 @@ public final class BridgeMod implements ModInitializer {
             result.addProperty("duration_seconds", ticks / 20);
             return result;
         }
-        if (!Set.of("get_inventory", "inspect_nearby", "say", "teleport", "give_item", "companion_status", "companion_control", "companion_observe", "companion_task", "get_focus", "companion_capture", "execute_command", "companion_motion", "companion_interact", "companion_menu").contains(op)) throw new IllegalArgumentException("Unknown operation");
+        if (!Set.of("get_inventory", "inspect_nearby", "say", "teleport", "give_item", "companion_status", "companion_control", "companion_observe", "companion_task", "get_focus", "companion_capture", "execute_command", "companion_motion", "companion_interact", "companion_menu", "companion_places", "companion_atlas").contains(op)) throw new IllegalArgumentException("Unknown operation");
         ServerPlayer player = selectPlayer(server, args);
         result.addProperty("player", player.getName().getString());
         result.addProperty("conversation_epoch", CompanionConversation.epoch(player));
         switch (op) {
+            case "companion_atlas" -> result.add("places",CompanionPlaces.read(player,string(args,"view","discoveries"),string(args,"name","")));
+            case "companion_places" -> result.addProperty("message",CompanionPlaces.change(player,string(args,"action",""),
+                string(args,"name",""),string(args,"source","current"),string(args,"discovery_id","")));
             case "companion_interact" -> result.add("interaction",CompanionManager.existing(player).interaction.start(player,args));
             case "companion_menu" -> {
                 try {result.add("menu",CompanionManager.existing(player).interaction.menu(args));}
@@ -277,7 +280,7 @@ public final class BridgeMod implements ModInitializer {
                 result.add("capture", CompanionVision.capture(player));
             }
             case "get_focus" -> result.add("focus",FocusContext.state(player));
-            case "companion_status" -> result.add("companion", CompanionManager.state(player));
+            case "companion_status" -> result.add("companion", CompanionManager.state(player,args.has("brief") && args.get("brief").getAsBoolean()));
             case "companion_observe" -> {
                 var c=CompanionManager.existing(player);
                 result.add("observation",CompanionObservation.read(c,integer(args,"radius",8,1,16),integer(args,"limit",32,1,64)));
@@ -295,7 +298,7 @@ public final class BridgeMod implements ModInitializer {
                 if(target==null) target=c.blockPosition();
                 if(!c.level().hasChunkAt(target) || !c.level().isInsideBuildHeight(target) || c.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(target))>32*32) throw new IllegalArgumentException("目标必须位于伙伴 32 格内的已加载区域。");
                 int radius=integer(args,"radius",6,1,16),count=integer(args,"count",1,1,64);
-                c.cancelActivities("收到新任务");
+                c.cancelActivities("收到新任务"); c.requestedBy(player);
                 if(action.equals("fish")) {c.fishing.start(target,count); result.add("task",c.fishing.status());}
                 else result.add("task",c.work.start(player,action,target,radius,count,string(args,"filter",""),string(args,"entity_uuid","")));
             }
@@ -305,8 +308,6 @@ public final class BridgeMod implements ModInitializer {
                 if (action.equals("move_to")) target = new net.minecraft.world.phys.Vec3(number(args, "x", -29999984, 29999984), number(args, "y", -2048, 2048), number(args, "z", -29999984, 29999984));
                 Integer guardRadius=args.has("guard_radius") ? integer(args,"guard_radius",12,4,24) : null;
                 Integer hotbar=args.has("hotbar_slot") ? integer(args,"hotbar_slot",1,1,9) : null;
-                if ((guardRadius != null || hotbar != null) && CompanionManager.ensure(player) == null)
-                    throw new IllegalArgumentException("伙伴正在加载，请加载完成后再调整设置。");
                 CompanionEntity companion = CompanionManager.control(player, action, target);
                 result.addProperty("pending", companion == null);
                 if (companion != null && guardRadius != null) companion.setGuardRadius(guardRadius);
@@ -373,6 +374,7 @@ public final class BridgeMod implements ModInitializer {
             for (ServerPlayer player : players) if (player.getName().getString().equalsIgnoreCase(name)) return player;
             throw new IllegalArgumentException("Player not found: " + name);
         }
+        if (args.has("expected_epoch") && name.isEmpty()) for (var p:players) if (CompanionConversation.isOwner(p)) return p;
         if (players.size() != 1) throw new IllegalArgumentException(players.isEmpty() ? "No player has entered the world" : "Multiple players connected; specify player name");
         return players.getFirst();
     }

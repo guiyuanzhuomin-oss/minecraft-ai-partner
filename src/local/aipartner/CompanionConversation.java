@@ -38,6 +38,8 @@ public final class CompanionConversation {
         return switch(t.toLowerCase(Locale.ROOT)) {
             case "stop","停下","停止" -> "stay";
             case "回来" -> "come";
+            case "跟我", "跟着我", "跟我走", "follow me" -> "follow";
+            case "带我去" -> "guide";
             case "别攻击","别打了" -> "guard_off";
             default -> "";
         };
@@ -45,12 +47,14 @@ public final class CompanionConversation {
     /** Called once for every real player chat, never for companion/system output. */
     public static String playerMessage(ServerPlayer p,String text) {
         epochs.put(p.getUUID(),epoch(p)+1);
-        if(!isOwner(p)) return "";
+
         String action=urgentAction(text);
+        if(action.equals("guide")) {
+            CompanionPlaces.announce(p,"guide","");
+            return action;
+        }
         if(!action.isEmpty()) {
             // cancel before mode change; casual messages intentionally leave local work alone.
-            var c=CompanionManager.ensure(p);
-            if(c!=null)c.cancelActivities("主人聊天中的立即指令");
             CompanionManager.control(p,action,null);
             if(action.equals("come")) CompanionManager.control(p,"follow",null);
         }

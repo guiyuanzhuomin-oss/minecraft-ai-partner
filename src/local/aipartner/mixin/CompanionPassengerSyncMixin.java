@@ -31,6 +31,6 @@ public abstract class CompanionPassengerSyncMixin {
     }
 
     private static boolean hasCompanion(List<Entity> entities, ServerPlayer player) {
-        return entities.stream().anyMatch(e -> e instanceof CompanionEntity c && c.belongsTo(player));
+        return entities.stream().anyMatch(e -> e instanceof CompanionEntity);
     }
 }

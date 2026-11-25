@@ -34,7 +34,7 @@ public final class CompanionWork {
     public CompanionWork(CompanionEntity c) { this.c=c; }
     public boolean isActive() { return state.equals("running"); }
     public JsonObject start(ServerPlayer owner,String action,BlockPos target,int radius,int count,String filter,String entityUuid) {
-        if(!c.belongsTo(owner)||owner.level()!=c.level()) throw new IllegalArgumentException("伙伴与主人必须在同一维度");
+        if(owner.level()!=c.level()) throw new IllegalArgumentException("伙伴与主人必须在同一维度");
         if(!Set.of("mine","chop","farm","collect","fill_water","fill_lava","feed").contains(action)) throw new IllegalArgumentException("未知工作类型");
         if(radius<1||radius>MAX_RADIUS||count<1||count>MAX_COUNT) throw new IllegalArgumentException("工作半径须为1～16，数量须为1～64");
         if(c.isCarried()) throw new IllegalArgumentException("请先放下伙伴");
@@ -47,7 +47,7 @@ public final class CompanionWork {
         cancel("开始新工作"); this.action=action; this.origin=center.immutable(); this.target=null; this.radius=radius;requested=count;
         this.filter=filter==null?"":filter;this.entityUuid=entityUuid==null?"":entityUuid;
         done=ticks=stuck=delay=harvested=planted=unplanted=0;progress=0;block=initial.getBlock();queue.clear();fed.clear();skippedItems.clear();
-        actor=new CompanionActor(c);c.combat.stop();c.setResting(false);state="running";reason="正在工作";
+        c.requestedBy(owner);actor=new CompanionActor(c);c.combat.stop();c.setResting(false);state="running";reason="正在工作";
         if(action.equals("mine")&&this.filter.equals("single")) {queue.add(center);requested=1;}
         else if(action.equals("mine")||action.equals("chop")) connected(center);
         else if(!action.equals("collect")&&!action.equals("feed")) {

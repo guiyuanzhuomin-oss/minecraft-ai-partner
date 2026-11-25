@@ -15,22 +15,26 @@ import zipfile
 from companion_host.rpc import resolve_codex
 
 ROOT = Path(__file__).resolve().parent
-JAR_NAME = 'ai-partner-bridge-0.9.0+26.3.jar'
+JAR_NAMES = {
+    '26.3': 'ai-partner-bridge-0.11.0+26.3.jar',
+    '1.20.1': 'ai-partner-bridge-0.11.1+1.20.1.jar',
+}
+JAR_NAME = JAR_NAMES['26.3']
 
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def check_jar(path):
+def check_jar(path, version='26.3'):
     if not path.is_file():
         raise ValueError('缺少模组JAR。请下载完整发行ZIP，或先从源码构建到dist/。')
     with zipfile.ZipFile(path) as archive:
         if archive.testzip() is not None:
             raise ValueError('JAR校验失败，请重新下载。')
         manifest = json.loads(archive.read('fabric.mod.json'))
-        if manifest.get('id') != 'ai_partner_bridge' or manifest.get('depends', {}).get('minecraft') != '26.3':
-            raise ValueError('这不是本发行的Minecraft 26.3伙伴模组。')
+        if manifest.get('id') != 'ai_partner_bridge' or manifest.get('depends', {}).get('minecraft') != version:
+            raise ValueError('模组JAR与所选Minecraft版本不匹配。')
 
 
 def check_unlocked(path):
@@ -48,15 +52,22 @@ def check_unlocked(path):
     kernel.CloseHandle(handle)
 
 
-def install(instance, *, codex='auto', dry_run=False, root=ROOT):
+def install(instance, *, codex='auto', dry_run=False, root=ROOT, version=None):
     if sys.version_info < (3, 11):
         raise ValueError('需要Python 3.11或以上。')
     root = Path(root).resolve(strict=True)
     instance = Path(instance).expanduser().resolve(strict=True)
     if not instance.is_dir():
         raise ValueError('--instance需要指向游戏工作目录。')
-    source = root / 'dist' / JAR_NAME
-    check_jar(source)
+    available = [v for v, name in JAR_NAMES.items() if (root / 'dist' / name).is_file()]
+    if version is None:
+        if len(available) != 1:
+            raise ValueError('请通过 --version 指定 26.3 或 1.20.1。')
+        version = available[0]
+    if version not in JAR_NAMES:
+        raise ValueError('不支持的Minecraft版本。')
+    source = root / 'dist' / JAR_NAMES[version]
+    check_jar(source, version)
     if not all((root / name).is_file() for name in ('companion_host.py', 'mcp_server.py', 'companion_host/service.py')):
         raise ValueError('宿主文件不完整，请重新解压完整发行ZIP。')
     executable = resolve_codex(codex)
@@ -74,14 +85,14 @@ def install(instance, *, codex='auto', dry_run=False, root=ROOT):
         interpreter = pythonw
     settings = {'enabled': True, 'python': str(interpreter), 'script': str(root / 'companion_host.py'),
                 'data_dir': str(data), 'codex': codex, 'model': 'gpt-6.1-terra', 'effort': 'low'}
-    target = instance / 'mods' / JAR_NAME
+    target = instance / 'mods' / JAR_NAMES[version]
     if target.resolve() == source.resolve():
         raise ValueError('请将完整发行包解压在游戏mods目录之外。')
     old_jars = [path for path in (instance / 'mods').glob('*.jar')
                 if path.name.startswith('ai-partner-bridge-') or path.name == 'ai-partner-bridge.jar']
     for path in [*old_jars, settings_file]:
         check_unlocked(path)
-    plan = {'instance': str(instance), 'mod': str(target), 'host_script': settings['script'],
+    plan = {'instance': str(instance), 'minecraft_version': version, 'mod': str(target), 'host_script': settings['script'],
             'data_dir': str(data), 'codex': codex, 'resolved_codex': executable,
             'jar_sha256': sha256(source), 'existing_mods': [path.name for path in old_jars], 'dry_run': dry_run}
     if dry_run:
@@ -131,18 +142,19 @@ def install(instance, *, codex='auto', dry_run=False, root=ROOT):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='安装Minecraft 26.3 AI伙伴；请先完全退出游戏。')
+    parser = argparse.ArgumentParser(description='安装Minecraft AI伙伴；请先完全退出游戏。')
     parser.add_argument('--instance', required=True, type=Path, help='启动器实际使用的游戏工作目录')
     parser.add_argument('--codex', default='auto', help='默认每次自动查找桌面端，也可指定独立CLI绝对路径')
+    parser.add_argument('--version', choices=tuple(JAR_NAMES), help='包内只有一个版本时自动选择')
     parser.add_argument('--dry-run', action='store_true', help='只检查与显示计划，不写入游戏目录')
     args = parser.parse_args()
     try:
-        result = install(args.instance, codex=args.codex, dry_run=args.dry_run)
+        result = install(args.instance, codex=args.codex, dry_run=args.dry_run, version=args.version)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
         parser.exit(1, str(exc) + '\n')
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if not args.dry_run:
-        print('安装完成。请保留发行包目录，启动26.3 Fabric并进入单人世界后按T说话。')
+        print('安装完成。请保留发行包目录，启动对应版本的Fabric并进入世界后按T说话。')
 
 
 if __name__ == '__main__':

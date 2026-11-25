@@ -76,7 +76,7 @@ public final class PartnerClient implements ClientModInitializer {
             // Drop from any aim direction, including an empty hand pointed at air.
             // A held pickup click must not immediately become a second, drop click.
             if (client.player.isShiftKeyDown() && usePressed
-                && client.player.getPassengers().stream().anyMatch(e -> e instanceof CompanionEntity companion && companion.belongsTo(client.player))) {
+                && client.player.getPassengers().stream().anyMatch(e -> e instanceof CompanionEntity)) {
                 while (client.options.keyUse.consumeClick()) { }
                 client.options.keyUse.setDown(false);
                 client.getConnection().sendCommand("伙伴 drop");

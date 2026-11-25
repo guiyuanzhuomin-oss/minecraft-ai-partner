@@ -21,7 +21,7 @@ def brief_state(owner, companion):
         player["held"] = held.get("item", "")[:100]
     # The H marker and full raycast are retrieved on demand, retaining their timestamps.
     partner = {k: companion[k] for k in ("available", "mode", "resting", "carried", "guard_enabled") if k in companion}
-    for name in ("work", "fishing", "interaction"):
+    for name in ("work", "fishing", "interaction", "guide"):
         job = companion.get(name, {})
         if job.get("active") or job.get("state") in ("completed", "failed"):
             partner[name] = {k: job[k] for k in ("active", "state", "action", "completed", "catches", "requested") if k in job}

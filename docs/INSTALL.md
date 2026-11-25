@@ -1,42 +1,20 @@
 # 安装与排查
 
-Windows；Minecraft 26.3 / Java 25 / Fabric Loader 0.19.5+ / Fabric API 0.161.0+；Python 3.11+；已登录且可调用GPT-6.1 Terra的Codex。
+分别下载 Minecraft 26.3 或 1.20.1 的完整 Windows ZIP，解压到长期保留的目录。26.3 需要 Java 25、Fabric Loader 0.19.5+ 和 Fabric API 0.161.0+。1.20.1 需要 Java 17、Fabric Loader 0.15+、对应 Fabric API 和 Fabric Carpet 1.4.112+。所有依赖需要自行安装。
 
-## 安装器
-
-下载完整发行ZIP、解压并保留目录，退出游戏后运行：
+先保存并完全退出游戏，然后在发行包目录执行：
 
 ```powershell
 python setup.py --instance "D:\Minecraft\MyInstance" --dry-run
 python setup.py --instance "D:\Minecraft\MyInstance"
 ```
 
-游戏目录指启动器设置中的工作目录，不一定等于 `versions` 中的版本文件夹。
-安装器创建 `mods/ai-partner-bridge-0.9.0+26.3.jar` 和 `config/ai-partner-host.json`，已有文件先备份到游戏目录的 `ai-partner-host-backups/`。它不会安装Fabric/API或改写存档。
+游戏目录是启动器实际使用的工作目录。安装器验证 JAR 的 Minecraft 版本、备份旧伙伴 JAR 和宿主配置，并沿用已有宿主数据目录。每个完整 ZIP 含对应版本 JAR。两个 JAR 都手动放入 `dist` 时，使用 `--version 26.3` 或 `--version 1.20.1` 指定。
 
-新安装默认把会话数据放在游戏目录 `ai-partner-host-data/`。更新时沿用现有宿主配置中的绝对 `data_dir`，因此更换发行包目录也能保留原会话。必须保持原数据目录可用。
+Python 宿主需要 Python 3.11+ 和已登录且能够使用 `gpt-6.1-terra` 的 Codex 账号。程序每次启动自动寻找桌面版 Codex。可用 `--codex "C:\Tools\codex.exe"` 指定独立 CLI。宿主配置保存在实例的 `config/ai-partner-host.json`，默认会话数据位于 `ai-partner-host-data`。
 
-非桌面端的独立Codex CLI可以使用 `--codex "C:\Tools\codex.exe"`。默认 `auto` 每次启动查找桌面端已安装版本，再尝试PATH；不会更改全局Codex登录或配置。
+进入世界后说“跟我”或使用 `/伙伴 follow`。26.3 默认 G 打开行囊、H 标记目标，鼠标上/下侧键坐下/站起，Shift 加侧键抱起/放下。1.20.1 默认键位也在控制设置的游戏类别中，可按整合包实际冲突重新绑定。1.20.1 的伙伴行囊包含护卫、范围、主动清怪、跟随和潜行等按钮。
 
-## 看不到回复
+聊天没有回复时，查看宿主数据目录 `status.json` 中的状态和 `last_error`，并确认游戏未暂停、Codex 已登录且有模型权限。游戏日志和 `events.jsonl` 可以帮助定位问题。不要公开令牌或私人聊天记录。
 
-1. 进入单人世界、关闭Esc菜单；确认自己的消息已发送进聊天栏。
-2. 根据 `config/ai-partner-host.json` 的 `data_dir` 打开 `status.json`。
-3. `ready`：已经创建或恢复会话。`thinking`：正在生成。`waiting_for_game`：世界未进入、已暂停或桥接不可达。`waiting_for_owner`：没有唯一的单人主人。`codex_unavailable`：查看 `last_error`，确认Codex更新完成、已登录并有模型权限。
-4. `events.jsonl`、`codex.stderr.log` 和游戏 `logs/latest.log` 包含进一步原因。分享日志前删除私人聊天、路径和账号信息；不要上传桥接令牌配置或账号文件。
-
-主机随Minecraft客户端退出而停止。单开后台宿主可用：
-
-```powershell
-python companion_host.py run --instance "D:\Minecraft\MyInstance" --data-dir "D:\Minecraft\MyInstance\ai-partner-host-data"
-```
-
-同一个数据目录使用单实例锁，不要同时启动多个服务。手动管理时必须使用与游戏配置相同的 `--data-dir`。
-
-## 其他限制
-
-- G或鼠标侧键冲突：在游戏控制设置中重新绑定。
-- 提示模型无权限：当前模型固定Terra，不会悄悄换其他模型。
-- 光源效果需要另装对应版本的实体动态光源模组和兼容渲染配置；本发行不附第三方模组或光影。
-- 图片是玩家视角的一帧，不是持续视频，也不是伙伴独立视角。
-- 首次生成的桥接配置中 `allowDedicatedServer` 默认为false。当前游戏内会话只支持单人主人，不能将其视为已支持多人。
+1.20.1 公共版可以通过实例 `config/ai-partner-companion.png` 加载使用者自己的标准 64×64 皮肤。26.3 公共版使用游戏默认外观。两个游戏版本有独立实现，特殊模组界面和跨模组行为依赖实际整合包。

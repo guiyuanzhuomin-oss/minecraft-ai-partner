@@ -256,7 +256,6 @@ if __name__=='__main__':
     result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(SchedulerChecks))
     report={'passed':result.wasSuccessful(),'checks':result.testsRun,'failures':len(result.failures),'errors':len(result.errors),
             'scope':'Synthetic transport race checks; actual Terra/game validation in separate reports.'}
-    report_path = Path('dist/host-verification-0.6.0.json')
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report,indent=2),encoding='utf-8')
+    Path('dist').mkdir(exist_ok=True)
+    Path('dist/host-verification-0.6.0.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     raise SystemExit(0 if result.wasSuccessful() else 1)

@@ -58,12 +58,12 @@ public final class CompanionMenu extends AbstractContainerMenu {
         try { switch (id) {
             case 0 -> companion.setGuardEnabled(!companion.guardEnabled());
             case 1 -> companion.setGuardRadius(switch(companion.guardRadius()) { case 8->12; case 12->16; case 16->24; default->8; });
-            case 2 -> companion.setMode(CompanionEntity.FOLLOW);
+            case 2 -> CompanionManager.control(owner,"follow",null);
             case 3 -> companion.setMode(CompanionEntity.STAY);
             case 4 -> companion.setResting(!companion.isResting());
             case 5 -> companion.wave();
             case 6 -> { if(companion.isCarried()) companion.release(owner); else companion.carry(owner); }
-            case 7 -> CompanionManager.recall(owner,companion);
+            case 7 -> CompanionManager.control(owner,"come",null);
             case 8 -> companion.setProactiveGuard(!companion.proactiveGuard());
             case 9 -> companion.setProtectNamed(!companion.protectNamed());
             default -> { return false; }

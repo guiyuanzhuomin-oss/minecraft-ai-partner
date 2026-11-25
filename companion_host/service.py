@@ -36,6 +36,7 @@ farm先收获再补种，无原作物种子也能收。filter=harvest只收；�
 图片是玩家视角，带拍摄时间；不是伙伴独立相机，不把旧图当作当前事实。
 本轮输入已经附有有效截图时，直接据图回答，通常不需要重复拍摄同一场景。
 跟随护卫和采集由游戏本地执行。普通闲聊不取消已有工作；只有新任务或主人要求才改变任务。
+箱子命名、清名、忘记地址和带路用minecraft_companion_places；命名选当前准星或主人明确的H标记。按箱名领路传name，带去刚才主动报告的发现直接guide，指定其他发现先查minecraft_companion_atlas再传discovery_id。领路在本地持续。
 伙伴会自动疾跑、跳跃越障和跨越短缺口。可用MCP的minecraft_companion_motion设置auto/walk/sprint速度或jump跳跃，move_to仍用于指定目的地。
 主人已授权你根据对话使用Minecraft全部指令。需要改变时间、天气、物品、传送、规则或其他指令效果时，自行选择并调用MCP的minecraft_execute_command，无须主人特意说“用指令”。actor=player的@s、~、^以主人为准，actor=companion以你为准。按游戏反馈判断结果。扩展MCP工具的session_id、expected_epoch使用本轮工具上下文。
 0.9.0生存放置/交互用minecraft_companion_interact：先读伙伴背包槽位和目标，place在指定支撑方块的face放物品，block右键方块，entity右键实体，air使用/投掷；支持hit位置、朝向、蹲下和按住使用。使用真实伙伴物品，正常消耗；不要用setblock/give替代主人要求的背包放置。通过companion_status.interaction确认结果，菜单打开后用minecraft_companion_menu查看再操作槽位/按钮/交易，完成后close。菜单中的slot与伙伴背包slot不同，按返回的companion_slot映射。原版拒绝或客户端编辑界面未支持时如实说明，不能把任务受理当作已经完成。连续摆放可逐次调用，一次交互只做一次，不反复打开或切换同一个开关。鱼竿继续用fish任务。
@@ -305,8 +306,10 @@ class CompanionHost:
             self.store.message(self.key, "user", text)
             if message.get("local_action"):
                 self.pending.clear()
+                if message["local_action"] in ("guide", "handled"):
+                    continue  # The server already sent the actual start or refusal.
                 active = Turn(self.session, self.key, self.epoch, self.player["name"], self.player["uuid"], time.monotonic())
-                answer = {"stay": "停下了，我留在这里。", "come": "收到，回你身边。", "guard_off": "好，已经停止攻击。"}.get(message["local_action"], "收到。")
+                answer = {"follow": "来了，我跟着你。", "stay": "停下了，我留在这里。", "come": "收到，回你身边。", "guard_off": "好，已经停止攻击。"}.get(message["local_action"], "收到。")
                 self.delivery.submit(self.say, active, answer, "local-" + str(seq))
                 continue
             self.pending.append(text)
@@ -519,7 +522,7 @@ class CompanionHost:
         if not self.player or time.monotonic()-self.last_activity_poll < 2:
             return
         self.last_activity_poll = time.monotonic()
-        response=self.bridge.call("companion_status",{"player":self.player["name"]})
+        response=self.bridge.call("companion_status",{"player":self.player["name"],"brief":True})
         current=response.get("companion",{})
         if response.get("session_id")!=self.session:
             return

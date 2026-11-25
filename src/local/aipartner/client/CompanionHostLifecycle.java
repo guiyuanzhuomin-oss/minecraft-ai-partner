@@ -12,7 +12,7 @@ public final class CompanionHostLifecycle {
     private CompanionHostLifecycle() {}
     public static void initialize() {
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
-            Path settings=client.gameDirectory.toPath().resolve("config/ai-partner-host.json");
+            Path settings=net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("config/ai-partner-host.json");
             if(!Files.isRegularFile(settings))return;
             try {
                 var config=JsonParser.parseString(Files.readString(settings)).getAsJsonObject();
@@ -22,7 +22,7 @@ public final class CompanionHostLifecycle {
                 data=Path.of(config.get("data_dir").getAsString());
                 if(!Files.isRegularFile(python)||!Files.isRegularFile(script))throw new IllegalStateException("Companion host runtime missing");
                 Files.createDirectories(data);
-                host=new ProcessBuilder(python.toString(),"-X","utf8",script.toString(),"run","--instance",client.gameDirectory.toString(),
+                host=new ProcessBuilder(python.toString(),"-X","utf8",script.toString(),"run","--instance",net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().toString(),
                     "--data-dir",data.toString(),"--parent-pid",Long.toString(ProcessHandle.current().pid()))
                     .directory(script.getParent().toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(data.resolve("launch.log").toFile())).start();

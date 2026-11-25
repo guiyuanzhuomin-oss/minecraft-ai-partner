@@ -15,7 +15,7 @@ public abstract class EntityCarryMixin {
     @Redirect(method = "startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/EntityType;canSerialize()Z"))
     private boolean companionMayBeCarried(EntityType<?> type, Entity vehicle, boolean force, boolean emitEvent) {
-        return type.canSerialize() || (Object) this instanceof CompanionEntity companion
-            && vehicle instanceof Player player && companion.belongsTo(player);
+        return type.canSerialize() || (Object) this instanceof CompanionEntity
+            && vehicle instanceof Player;
     }
 }

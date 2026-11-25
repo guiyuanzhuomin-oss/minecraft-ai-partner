@@ -40,7 +40,10 @@ public final class CompanionObservation {
         for(BlockPos p:candidates) {
             if(!visible(c,Vec3.atCenterOf(p),p)) continue;
             if(blocks.size()>=limit) {truncated=true;break;}
-            blocks.add(block(c,p));
+            JsonObject found = block(c,p);
+            String discovery = c.guide.observe(p);
+            if (discovery != null) found.addProperty("discovery_id", discovery);
+            blocks.add(found);
         }
         out.add("visible_blocks",blocks); out.addProperty("blocks_truncated",truncated);
         var entities=c.level().getEntities(c,c.getBoundingBox().inflate(radius),e->e.isAlive() && !(e instanceof net.minecraft.world.entity.projectile.Projectile));
@@ -59,7 +62,7 @@ public final class CompanionObservation {
         out.add("interaction",c.interaction.status());
         return out;
     }
-    private static boolean visible(CompanionEntity c,Vec3 to,BlockPos target) {
+    static boolean visible(CompanionEntity c,Vec3 to,BlockPos target) {
         var hit=c.level().clip(new ClipContext(c.getEyePosition(),to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,c));
         return hit.getType()==HitResult.Type.MISS || target!=null && hit.getBlockPos().equals(target);
     }
