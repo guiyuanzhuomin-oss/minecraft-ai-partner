@@ -1,0 +1,6 @@
+{
+  "pool_mib": {"fabric1201": 1536, "mc26": 128},
+  "recent_uncompressed": 2,
+  "keep_failed_runtime": true,
+  "lock_timeout_seconds": 1200
+}

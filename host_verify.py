@@ -31,6 +31,26 @@ class RPC:
     def respond(self,id,result):self.outputs.append((id,result))
 
 
+class LaunchRPC(RPC):
+    def __init__(self, accepted=None, failures=1):
+        super().__init__()
+        self.accepted, self.failures = accepted, failures
+        self.turns = []
+
+    def request(self, method, args, timeout=30):
+        self.calls.append((method, args))
+        if method == 'thread/read':
+            return {'thread': {'turns': self.turns}}
+        if method == 'turn/start' and self.failures:
+            self.failures -= 1
+            if self.accepted:
+                self.turns.append({'id': 'accepted', 'status': self.accepted, 'items': [
+                    {'type': 'userMessage', 'content': args['input']},
+                    {'type': 'agentMessage', 'text': '已经收到。'}]})
+            raise TimeoutError('lost acknowledgement')
+        return {'turn': {'id': 'retried'}}
+
+
 class SchedulerChecks(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.bridge=Bridge()
@@ -42,6 +62,80 @@ class SchedulerChecks(unittest.TestCase):
         self.host.tools.shutdown(wait=True);self.host.delivery.shutdown(wait=True);self.temp.cleanup()
 
     def turn(self):return Turn('session','world:owner',1,'Owner','owner',time.monotonic(),'thread','old-turn')
+
+    def pending_input(self):
+        self.host.ingest({'session_id':'session','messages':[{
+            'sequence':1,'epoch':2,'source':'player','sender_uuid':'owner',
+            'conversation_input':True,'text':'到这里来','timestamp_ms':int(time.time()*1000)}]})
+        self.host.pending_since=0
+
+    def test_timeout_rejoins_accepted_turn_instead_of_resending(self):
+        self.host.rpc=LaunchRPC('inProgress')
+        self.pending_input()
+        self.host.start_pending()
+        self.assertEqual(self.host.active.turn_id,'accepted')
+        self.assertEqual(self.host.pending,[])
+        self.assertIsNone(self.host.store.entry(self.host.key)['outbox'])
+        self.assertEqual([method for method,_ in self.host.rpc.calls],['turn/start','thread/read'])
+
+    def test_completed_turn_recovered_once_without_repeating_tools(self):
+        self.host.rpc=LaunchRPC('completed')
+        self.pending_input()
+        self.host.start_pending()
+        self.host.start_pending()
+        self.host.delivery.shutdown(wait=True)
+        self.assertEqual([data['message'] for method,data in self.bridge.calls if method=='say'],['已经收到。'])
+        self.assertIsNone(self.host.active)
+        self.assertEqual(sum(method=='turn/start' for method,_ in self.host.rpc.calls),1)
+
+    def test_timeout_and_reattach_retry_only_missing_turn(self):
+        self.host.rpc=LaunchRPC()
+        self.pending_input()
+        self.host.start_pending()
+        saved=Store(self.host.store.path).entry(self.host.key)
+        self.assertEqual(saved['last_sequence'],1)
+        self.assertEqual(saved['outbox']['messages'],['到这里来'])
+        self.host.clear_pending()
+        self.host.ensure_thread=lambda:setattr(self.host,'thread_id','thread')
+        original=self.bridge.call
+        self.bridge.call=lambda op,args: {'session_id':'session','messages':[]} if op=='get_chat' else original(op,args)
+        self.host.attach(dict(original('get_state',{}),world_id='world'))
+        self.host.start_pending()
+        self.assertEqual(self.host.active.turn_id,'retried')
+        self.assertIsNone(Store(self.host.store.path).entry(self.host.key)['outbox'])
+        prompts=[a['input'][0]['text'] for m,a in self.host.rpc.calls if m=='turn/start']
+        self.assertEqual(len(prompts),2)
+        self.assertTrue(all(saved['outbox']['id'] in p and p.startswith('到这里来') for p in prompts))
+
+    def test_two_launch_failures_park_input_and_notify(self):
+        self.host.rpc=LaunchRPC(failures=2)
+        self.pending_input()
+        self.host.start_pending()
+        self.host.pending_since=0
+        self.host.start_pending()
+        self.host.start_pending()
+        self.host.delivery.shutdown(wait=True)
+        self.assertEqual(self.host.store.entry(self.host.key)['unsent']['messages'],['到这里来'])
+        self.assertEqual(sum(m=='turn/start' for m,_ in self.host.rpc.calls),2)
+        self.assertEqual(sum(m=='say' for m,_ in self.bridge.calls),1)
+
+    def test_new_game_never_replays_previous_outbox(self):
+        self.pending_input()
+        self.host.ensure_thread=lambda:None
+        self.bridge.call=lambda op,args:{'session_id':'other','messages':[]}
+        self.host.attach({'session_id':'other','world_id':'world','players':[
+            {'name':'Owner','uuid':'owner','conversation_owner':True,'conversation_epoch':2}]})
+        self.assertEqual(self.host.pending,[])
+
+    def test_attach_checkpoints_before_thread_connection(self):
+        self.host.ensure_thread=lambda:(_ for _ in ()).throw(HostConnectionError('slow startup'))
+        self.bridge.call=lambda op,args:{'session_id':'session','messages':[{
+            'sequence':1,'epoch':2,'source':'player','sender_uuid':'owner',
+            'conversation_input':True,'text':'你好','timestamp_ms':int(time.time()*1000)}]}
+        with self.assertRaises(HostConnectionError):
+            self.host.attach({'session_id':'session','world_id':'world','players':[
+                {'name':'Owner','uuid':'owner','conversation_owner':True,'conversation_epoch':2}]})
+        self.assertEqual(Store(self.host.store.path).entry(self.host.key)['outbox']['messages'],['你好'])
 
     def test_late_tool_and_reply_cannot_act(self):
         old=self.turn();self.host.epoch=2
@@ -56,6 +150,16 @@ class SchedulerChecks(unittest.TestCase):
         self.assertEqual(self.host.pending,[])
         self.assertEqual([m for m,_ in self.host.rpc.calls],['turn/interrupt'])
         self.assertEqual(self.bridge.calls[0][0],'say');self.assertEqual(self.bridge.calls[0][1]['expected_epoch'],2)
+
+    def test_manual_control_cancels_without_reply_or_conversation_noise(self):
+        self.host.active=self.turn();self.host.pending=['挖矿']
+        self.host.ingest({'session_id':'session','messages':[{'sequence':1,'epoch':2,'source':'player','sender_uuid':'owner','conversation_input':True,'text':'[手动操作伙伴]','timestamp_ms':int(time.time()*1000),'local_action':'manual'}]})
+        self.host.delivery.shutdown(wait=True)
+        self.assertEqual(self.host.pending,[])
+        self.assertEqual(self.host.epoch,2)
+        self.assertEqual([m for m,_ in self.host.rpc.calls],['turn/interrupt'])
+        self.assertEqual(self.bridge.calls,[])
+        self.assertEqual(self.host.store.entry(self.host.key)['recent'],[])
 
     def test_new_turn_waits_for_interrupted_turn_completion(self):
         self.host.active=self.turn();self.host.cancel_active('new message');self.host.epoch=2
@@ -256,6 +360,5 @@ if __name__=='__main__':
     result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(SchedulerChecks))
     report={'passed':result.wasSuccessful(),'checks':result.testsRun,'failures':len(result.failures),'errors':len(result.errors),
             'scope':'Synthetic transport race checks; actual Terra/game validation in separate reports.'}
-    Path('dist').mkdir(exist_ok=True)
     Path('dist/host-verification-0.6.0.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     raise SystemExit(0 if result.wasSuccessful() else 1)

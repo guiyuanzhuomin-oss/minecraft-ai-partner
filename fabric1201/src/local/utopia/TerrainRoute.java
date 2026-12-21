@@ -20,9 +20,16 @@ final class TerrainRoute {
     static boolean ladder(ServerPlayerEntity bot,BlockPos at) {
         return bot.getWorld().getBlockState(at).isIn(BlockTags.CLIMBABLE);
     }
+    static boolean danger(net.minecraft.world.World world,BlockPos at) {
+        var state=world.getBlockState(at);
+        return state.isIn(BlockTags.FIRE) || state.isOf(net.minecraft.block.Blocks.CACTUS)
+            || state.isOf(net.minecraft.block.Blocks.MAGMA_BLOCK) || state.isOf(net.minecraft.block.Blocks.POWDER_SNOW)
+            || state.getBlock() instanceof net.minecraft.block.CampfireBlock
+            || state.getFluidState().isIn(net.minecraft.registry.tag.FluidTags.LAVA);
+    }
     private static boolean usable(ServerPlayerEntity bot,BlockPos pos) {
         var w=bot.getWorld();
-        if(!w.isChunkLoaded(pos) || !fits(bot,Vec3d.ofBottomCenter(pos),EntityPose.CROUCHING)) return false;
+        if(!w.isChunkLoaded(pos) || danger(w,pos) || danger(w,pos.down()) || !fits(bot,Vec3d.ofBottomCenter(pos),EntityPose.CROUCHING)) return false;
         return ladder(bot,pos) || w.getBlockState(pos.down()).isSideSolidFullSquare(w,pos.down(),Direction.UP);
     }
     static Deque<BlockPos> find(ServerPlayerEntity bot,BlockPos goal) {

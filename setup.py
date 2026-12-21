@@ -17,7 +17,7 @@ from companion_host.rpc import resolve_codex
 ROOT = Path(__file__).resolve().parent
 JAR_NAMES = {
     '26.3': 'ai-partner-bridge-0.11.0+26.3.jar',
-    '1.20.1': 'ai-partner-bridge-0.11.1+1.20.1.jar',
+    '1.20.1': 'ai-partner-bridge-0.12.4+1.20.1.jar',
 }
 JAR_NAME = JAR_NAMES['26.3']
 

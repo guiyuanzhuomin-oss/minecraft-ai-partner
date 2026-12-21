@@ -45,7 +45,7 @@ TOOLS = [
     tool("companion_interact", "使用伙伴真实背包物品，生存消耗数量/耐久并保留桶瓶等返回物；不是指令造物。先观察背包槽位和实际目标。place对指定支撑方块的face用物品放置方块或实体，block按原版右键顺序交互（可空手开门/箱子/按钮），entity右键实体，air对空气使用/投掷。自动走到可触达位置；一次调用执行一次交互，任务在本地完成，通过companion_status的interaction查看结果。成功不一定是放置，按原版物品行为解释。出现menu_open时用companion_menu继续。鱼竿用companion_task fish。默认环境行为仍不操作红石。", {
         "player": PLAYER,
         "action": {"type": "string", "enum": ["place", "block", "entity", "air"]},
-        "slot": {"type": "integer", "minimum": -1, "maximum": 35, "default": -1, "description": "伙伴背包原始槽位0..35；-1空手。不是主人背包，也不是菜单槽位。"},
+        "slot": {"type": "integer", "minimum": -1, "maximum": 112, "default": -1, "description": "伙伴普通背包为0..35。支持扩容的1.20.1版本另有41..112。请按状态返回的槽号使用，-1为空手。"},
         "x": {"type": "integer", "minimum": -29999984, "maximum": 29999984},
         "y": {"type": "integer", "minimum": -2048, "maximum": 2048},
         "z": {"type": "integer", "minimum": -29999984, "maximum": 29999984},

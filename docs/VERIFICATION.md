@@ -1,5 +1,19 @@
 # Verification scope
 
+## 0.12.4
+
+Three isolated Minecraft 1.20.1 client runs with 448 external mods passed 34 checks each. The server passed 46 checks on initial startup and 48 after restart. The public bridge and lighting JAR entries match the tested builds. Minecraft 26.3 uses the previous public 0.11.0 JAR with the updated Python host.
+
+To build from source, use JDK 17, a launcher instance with its version JSON and sibling libraries, and launch it once with Fabric API, Carpet, Trinkets and Inventory Profiles Next installed. The last two supply compile-time integration APIs. Set JAVA_HOME to the JDK and run:
+
+```powershell
+python fabric1201/build_port.py --instance "D:\Minecraft\.minecraft\versions\MyInstance"
+python fabric1201/zh_cn/build_packs.py
+python maintenance/test_storage.py
+```
+
+The output is in dist. Set AI_PARTNER_STAGING=1 for isolated JAR builds in fabric1201/build/validation-dist. The lifecycle utilities use separate run directories and a per-version lock. The private full-pack launcher and game data are excluded.
+
 ## 0.9.0 public release, 2026-11-13
 
 - The locally installed private build passed 15 isolated server checks, including

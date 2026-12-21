@@ -130,6 +130,9 @@ class CompanionHost:
         self.ending_since = 0.0
         self.pending = []
         self.pending_since = 0.0
+        self.batch_id = ""
+        self.start_attempts = 0
+        self.start_thread = ""
         self.status = {"pid": os.getpid(), "model": MODEL, "effort": "low", "state": "starting", "instance": str(self.instance)}
         self.tools = ThreadPoolExecutor(max_workers=2, thread_name_prefix="companion-tool")
         self.delivery = ThreadPoolExecutor(max_workers=1, thread_name_prefix="companion-reply")
@@ -260,13 +263,23 @@ class CompanionHost:
         chat = self.bridge.call("get_chat", {})
         saved = self.store.entry(self.key)
         self.cursor = saved.get("last_sequence", 0) if saved.get("last_session") == self.session else 0
-        self.pending.clear()
-        self.activity = self.bridge.call("companion_status", {"player": owner["name"]}).get("companion", {})
+        self.clear_pending()
+        batch = saved.get("outbox")
+        if batch and saved.get("last_session") == self.session and batch["epoch"] == self.epoch:
+            self.pending = list(batch["messages"])
+            self.batch_id = batch["id"]
+            self.start_attempts = batch["attempts"]
+            self.start_thread = batch["thread"]
+            self.pending_since = 0.0
+        # Persist fresh input before a slow launch/resume can age it out of the chat window.
+        self.ingest(chat)
+        if not self.session:
+            return False
+        self.activity = self.bridge.call("companion_status", {"player": owner["name"], "brief": True}).get("companion", {})
         self.ensure_thread()
         self.heartbeat("ready", player=owner["name"], player_uuid=owner["uuid"], last_error=None)
         self.connection_notice = None
         self.log("game_attached", world_id=self.world, player_uuid=owner["uuid"], cursor=self.cursor)
-        self.ingest(chat)  # Include fresh messages sent while App Server was starting.
         return True
 
     def cancel_active(self, reason):
@@ -282,6 +295,21 @@ class CompanionHost:
                 except Exception as exc:
                     self.log("interrupt_notice", error=str(exc)[:200])
             self.active = None
+
+    def clear_pending(self):
+        self.pending.clear()
+        self.batch_id = self.start_thread = ""
+        self.start_attempts = 0
+
+    def checkpoint(self, **extra):
+        # Store the cursor and the corresponding undelivered input in the same atomic file.
+        batch = None
+        if self.pending:
+            if not self.batch_id:
+                self.batch_id = uuid.uuid4().hex
+            batch = dict(id=self.batch_id, messages=list(self.pending), epoch=self.epoch,
+                         attempts=self.start_attempts, thread=self.start_thread)
+        self.store.update(self.key, last_session=self.session, last_sequence=self.cursor, outbox=batch, **extra)
 
     def ingest(self, chat):
         if chat.get("session_id") != self.session:
@@ -301,11 +329,18 @@ class CompanionHost:
                 continue
             self.epoch = int(message["epoch"])
             self.cancel_active("new_owner_message")
+            if self.start_attempts:
+                # Later instructions supersede an uncertain launch. Do not attach it to a new epoch.
+                self.clear_pending()
+            if message.get("local_action") == "manual":
+                self.clear_pending()
+                self.log("manual_control", epoch=self.epoch, sequence=seq)
+                continue
             text = re.sub(r"(?i)^@(伙伴|Codex)\s*[:：,，]?\s*", "", message["text"].strip())[:2000]
             self.log("user_message", text=text, epoch=self.epoch, sequence=seq, local_action=message.get("local_action"))
             self.store.message(self.key, "user", text)
             if message.get("local_action"):
-                self.pending.clear()
+                self.clear_pending()
                 if message["local_action"] in ("guide", "handled"):
                     continue  # The server already sent the actual start or refusal.
                 active = Turn(self.session, self.key, self.epoch, self.player["name"], self.player["uuid"], time.monotonic())
@@ -315,7 +350,7 @@ class CompanionHost:
             self.pending.append(text)
             self.pending_since = time.monotonic()
         if self.cursor!=previous_cursor:
-            self.store.update(self.key, last_session=self.session, last_sequence=self.cursor)
+            self.checkpoint()
 
     def valid(self, active):
         return not active.cancelled and active.session == self.session and active.key == self.key and active.epoch == self.epoch
@@ -358,6 +393,58 @@ class CompanionHost:
         if text:
             self.delivery.submit(self.say, active, text, f"reply-{active.turn_id}-{item_id}-{offset}")
 
+    def accept_start(self, active, turn):
+        active.turn_id = turn["id"]
+        self.thread_needs_context = False
+        self.clear_pending()
+        self.checkpoint()
+        self.active = active
+
+    def reconcile_start(self, active):
+        # Only the exceptional path reads history. Never replay a turn accepted by the server.
+        if not self.start_attempts:
+            return False
+        if self.start_thread != self.thread_id:
+            self.park_input(active, "会话已更换，上一条消息已保存，未自动重发。")
+            return True
+        try:
+            response = self.rpc.request("thread/read", {"threadId": self.thread_id, "includeTurns": True}, timeout=8)
+            turns = response["thread"]["turns"]
+        except RPCError as exc:
+            if not re.search(r"not materialized|before (?:the )?first (?:user )?message", str(exc), re.I):
+                raise
+            turns = []
+        for turn in reversed(turns):
+            if not any(self.batch_id in part.get("text", "")
+                       for item in turn.get("items", []) if item.get("type") == "userMessage"
+                       for part in item.get("content", []) if part.get("type") == "text"):
+                continue
+            self.accept_start(active, turn)
+            status = turn.get("status")
+            self.log("launch_recovered", turn_id=active.turn_id, status=status)
+            if status in ("completed", "failed", "interrupted"):
+                # No events were dispatched before the acknowledgement. Recover terminal text once.
+                self.active = None
+                reply = next((item["text"] for item in reversed(turn.get("items", []))
+                              if item.get("type") == "agentMessage" and item.get("text")), "")
+                self.delivery.submit(self.say, active, reply or "上一次对话已结束，没有可恢复的回复。",
+                                     "recovered-" + active.turn_id)
+                self.heartbeat("ready")
+            else:
+                self.heartbeat("thinking")
+            return True
+        if self.start_attempts >= 2:
+            self.park_input(active, "对话启动失败，消息已保存在本地，没有再重试。")
+            return True
+        return False
+
+    def park_input(self, active, notice):
+        saved = dict(session=self.session, epoch=self.epoch, messages=list(self.pending), id=self.batch_id)
+        self.clear_pending()
+        self.checkpoint(unsent=saved)
+        self.delivery.submit(self.say, active, notice, "unsent-" + saved["id"])
+        self.heartbeat("ready")
+
     def start_pending(self):
         if not self.pending or self.active or self.ending_turn or time.monotonic()-self.pending_since < .25:
             return
@@ -368,11 +455,12 @@ class CompanionHost:
         # Read the authoritative epoch again before starting a turn: newer input may already exist.
         if owner.get("conversation_epoch", self.epoch) != self.epoch:
             return
-        companion = self.bridge.call("companion_status", {"player": self.player["name"]})
-        messages, self.pending = self.pending, []
-        memory = self.store.entry(self.key)
         active = Turn(self.session, self.key, self.epoch, self.player["name"], self.player["uuid"], time.monotonic(), self.thread_id)
-        self.active = active
+        if self.reconcile_start(active):
+            return
+        companion = self.bridge.call("companion_status", {"player": self.player["name"], "brief": True})
+        messages = list(self.pending)
+        memory = self.store.entry(self.key)
         extras = {}
         images=[]
         if re.search(r"画面|截图|眼前|看(?:看|一下).{0,12}(?:这里|这个|这栋|房|建筑|景色|周围)","\n".join(messages)):
@@ -387,16 +475,22 @@ class CompanionHost:
             except Exception as exc:
                 extras["画面暂不可用"]=str(exc)[:160]
                 self.log("tool_failed",name="minecraft_companion_capture",error=str(exc)[:300],epoch=active.epoch)
-        extras["工具上下文"] = {"session_id": active.session, "expected_epoch": active.epoch}
+        if not self.batch_id:
+            self.batch_id = uuid.uuid4().hex
+        extras["工具上下文"] = {"session_id": active.session, "expected_epoch": active.epoch, "batch_id": self.batch_id}
         prompt, sizes = build_prompt(messages, owner, companion.get("companion", {}), memory, self.thread_needs_context, extras)
+        self.start_attempts += 1
+        self.start_thread = self.thread_id
+        self.checkpoint()
         try:
             turn = self.rpc.request("turn/start", {"threadId": self.thread_id, "model": MODEL, "effort": "low", "environments": [],
                 "input": [{"type": "text", "text": prompt},*images]})
-        except Exception:
-            self.active = None
-            raise
-        active.turn_id = turn["turn"]["id"]
-        self.thread_needs_context = False
+        except (TimeoutError, RPCError) as exc:
+            self.log("launch_unconfirmed", batch=self.batch_id, attempt=self.start_attempts, error=str(exc)[:240])
+            if not self.reconcile_start(active):
+                self.pending_since = time.monotonic() + 1
+            return
+        self.accept_start(active, turn["turn"])
         self.log("turn_started", turn_id=active.turn_id, epoch=active.epoch, model=MODEL, **sizes)
         self.heartbeat("thinking", **sizes)
 
@@ -572,7 +666,7 @@ class CompanionHost:
                         if self.connection_notice != notice:
                             self.log("connection_lost", state=state, error=message[:300])
                             self.connection_notice = notice
-                        self.session = ""; self.pending.clear()
+                        self.session = ""; self.clear_pending()
                         self.heartbeat(state, last_error=message[:300])
                         if self.rpc and self.rpc.process.poll() is not None:
                             self.rpc.close(); self.rpc = None; self.thread_id = None; self.ending_turn = None

@@ -16,13 +16,16 @@ import org.lwjgl.glfw.GLFW;
 public final class PartnerClient implements ClientModInitializer {
     private static net.minecraft.util.Identifier skin;
     public static net.minecraft.util.Identifier skinFor(net.minecraft.client.network.AbstractClientPlayerEntity player) {
-        String name=player.getGameProfile().getName();
-        return skin!=null && name.equals("Codex_"+player.getUuidAsString().substring(0,8))?skin:null;
+        return Partner.looksLikePartner(player)?skin:null;
     }
     private KeyBinding key(String id,InputUtil.Type type,int code){
         return KeyBindingHelper.registerKeyBinding(new KeyBinding("key.ai_partner_bridge."+id,type,code,"key.categories.gameplay"));
     }
     public void onInitializeClient(){
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(
+            Partner.IDENTITY_PACKET,(client,handler,buf,sender)->Partner.clientPartner=buf.readUuid());
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
+            (handler,client)->Partner.clientPartner=null);
         net.fabricmc.fabric.api.client.screenhandler.v1.ScreenRegistry.register(PartnerBag.TYPE,PartnerBagScreen::new);
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STARTED.register(c->{
             var path=c.runDirectory.toPath().resolve("config/ai-partner-companion.png");

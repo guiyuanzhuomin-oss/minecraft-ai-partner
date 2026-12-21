@@ -14,19 +14,28 @@ final class Walking {
     private java.util.Deque<BlockPos> terrain=new java.util.ArrayDeque<>();
     private int nextTerrainPlan;
     private Vec3d goal, lastPosition;
-    private int planAt, lastProgress;
-    void reset() { path=null;terrain.clear();nextTerrainPlan=0;goal=null;lastPosition=null;planAt=0;planner=null; }
+    private int planAt, lastProgress, lastStep=-1;
+    void reset() { path=null;terrain.clear();nextTerrainPlan=0;goal=null;lastPosition=null;planAt=0;lastStep=-1; }
+    void dispose() { reset();planner=null; }
     boolean step(Partner partner, Vec3d dest) {
         var bot=partner.bot; int now=partner.server.getTicks();
+        // Waiting, aiming and menus are not failed movement attempts.
+        if(lastStep<0 || now-lastStep>5 || goal!=null && goal.squaredDistanceTo(dest)>9) {
+            lastPosition=bot.getPos();lastProgress=now;
+            path=null;terrain.clear();planAt=0;
+        }
+        lastStep=now;
         if(planner==null || planner.getWorld()!=bot.getWorld()) {
             planner=EntityType.ZOMBIE.create(bot.getWorld());
             if(planner==null)return false;
-            planner.getNavigation().getNodeMaker().setCanOpenDoors(false);
+            planner.getNavigation().getNodeMaker().setCanOpenDoors(true);
+            planner.getNavigation().getNodeMaker().setCanEnterOpenDoors(true);
         }
-        if(lastPosition==null || bot.getPos().squaredDistanceTo(lastPosition)>.25) {
+        if(lastPosition==null || bot.getPos().subtract(lastPosition).horizontalLengthSquared()>.25
+            || (bot.isClimbing() || bot.isOnGround()) && Math.abs(bot.getY()-lastPosition.y)>.75) {
             lastPosition=bot.getPos();lastProgress=now;
         }
-        if(now-lastProgress>55){partner.pack().stopMovement();reset();return false;}
+        if(now-lastProgress>80){partner.idleMovement();reset();return false;}
         if(goal!=null && goal.squaredDistanceTo(dest)>3){terrain.clear();nextTerrainPlan=0;}
         if(terrain.isEmpty() && now>=planAt && (path==null || path.isFinished() || goal==null || goal.squaredDistanceTo(dest)>3 || now-lastProgress>18)){
             planner.refreshPositionAndAngles(bot.getX(),bot.getY(),bot.getZ(),bot.getYaw(),0);
@@ -55,6 +64,10 @@ final class Walking {
         }
         var delta=next.subtract(bot.getPos());
         Vec3d horizontal=new Vec3d(delta.x,0,delta.z);
+        if(horizontal.lengthSquared()<.04 && Math.abs(delta.y)<.4) {
+            partner.idleMovement();return true;
+        }
+        openDoor(partner,bot.getBlockPos().add((int)Math.signum(delta.x),0,(int)Math.signum(delta.z)));
         boolean climb=TerrainRoute.ladder(bot,bot.getBlockPos());
         if(climb && (Math.abs(delta.y)>.22 || dest.y>bot.getY()+.45 && horizontal.lengthSquared()<.2)){
             partner.pack().stopMovement();
@@ -77,5 +90,15 @@ final class Walking {
         if(!crouch && ((delta.y>.45 || bot.horizontalCollision) && bot.isOnGround() || bot.isTouchingWater()))
             partner.pack().start(ActionType.JUMP,Action.once());
         return true;
+    }
+
+    private void openDoor(Partner partner,BlockPos ahead) {
+        var bot=partner.bot;
+        for(BlockPos at:java.util.List.of(bot.getBlockPos(),ahead)) {
+            var state=bot.getWorld().getBlockState(at);
+            if(state.getBlock() instanceof net.minecraft.block.DoorBlock door
+                && state.isIn(net.minecraft.registry.tag.BlockTags.WOODEN_DOORS) && !state.get(net.minecraft.block.DoorBlock.OPEN)
+                && bot.getWorld().canPlayerModifyAt(bot,at))door.setOpen(bot,bot.getWorld(),state,at,true);
+        }
     }
 }

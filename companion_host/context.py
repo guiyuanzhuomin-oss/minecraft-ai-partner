@@ -20,7 +20,9 @@ def brief_state(owner, companion):
     if held.get("item") not in (None, "minecraft:air"):
         player["held"] = held.get("item", "")[:100]
     # The H marker and full raycast are retrieved on demand, retaining their timestamps.
-    partner = {k: companion[k] for k in ("available", "mode", "resting", "carried", "guard_enabled") if k in companion}
+    partner = {k: companion[k] for k in ("available", "mode", "resting", "carried", "guard_enabled", "activity") if k in companion}
+    if companion.get("movement_reason"):
+        partner["movement_reason"] = companion["movement_reason"][:100]
     for name in ("work", "fishing", "interaction", "guide"):
         job = companion.get(name, {})
         if job.get("active") or job.get("state") in ("completed", "failed"):

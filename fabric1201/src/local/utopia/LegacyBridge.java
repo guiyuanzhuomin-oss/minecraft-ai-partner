@@ -37,6 +37,7 @@ final class LegacyBridge {
     private final Map<UUID,Integer> epochs=new HashMap<>();
     private record Receipt(String operation,JsonObject args,JsonObject result){}
     private final LinkedHashMap<String,Receipt> receipts=new LinkedHashMap<>();
+    private boolean dispatching;
     LegacyBridge(Partner p){this.p=p;}
     void open(MinecraftServer s){
         try{
@@ -54,6 +55,9 @@ final class LegacyBridge {
     void close(){game=null;if(http!=null){http.stop(0);http=null;}if(workers!=null){workers.shutdownNow();workers=null;}}
     void record(ServerPlayerEntity player,String text,String local){
         if(game==null)return;epochs.merge(player.getUuid(),1,Integer::sum);addChat(player,text,local,true);
+    }
+    void localControl(ServerPlayerEntity player) {
+        if(!dispatching)record(player,"[手动操作伙伴]","manual");
     }
     private void addChat(ServerPlayerEntity player,String text,String local,boolean input){
         var o=new JsonObject();o.addProperty("sequence",++sequence);o.addProperty("epoch",epochs.getOrDefault(player.getUuid(),0));
@@ -79,7 +83,7 @@ final class LegacyBridge {
                 JsonObject status = new JsonObject();
                 status.addProperty("ok", true);
                 status.addProperty("session_id",session);
-                status.addProperty("bridge_version", "0.11.0");
+                status.addProperty("bridge_version", FabricLoader.getInstance().getModContainer("ai_partner_bridge").orElseThrow().getMetadata().getVersion().getFriendlyString());
                 status.addProperty("minecraft_version", "1.20.1");
                 status.addProperty("world_connected", game != null);
                 status.addProperty("allow_actions", config.allowActions);
@@ -130,6 +134,11 @@ final class LegacyBridge {
 
     private static final Set<String> READ=Set.of("get_chat","get_state","get_focus","companion_status","get_inventory","companion_atlas","companion_observe","inspect_nearby","companion_capture");
     private JsonObject dispatch(MinecraftServer server,String op,JsonObject a) {
+        dispatching=true;
+        try {return dispatchAction(server,op,a);}
+        finally {dispatching=false;}
+    }
+    private JsonObject dispatchAction(MinecraftServer server,String op,JsonObject a) {
         var out=new JsonObject();out.addProperty("ok",true);out.addProperty("session_id",session);out.addProperty("world_id",world);
         var players=server.getPlayerManager().getPlayerList().stream().filter(e->!(e instanceof carpet.patches.EntityPlayerMPFake)).toList();
         if(op.equals("get_state")){var rows=new JsonArray();for(var pl:players)rows.add(playerState(pl));out.add("players",rows);
@@ -152,9 +161,9 @@ final class LegacyBridge {
             case "get_focus" -> out.add("focus",p.places.focusState(player));
             case "get_inventory" -> out.add("items",inventory(player));
             case "companion_control" -> {
-                if(act.equals("move_to")){p.requireBot();Vec3d goal=new Vec3d(number(a,"x",-30000000,30000000),number(a,"y",-2048,2048),number(a,"z",-30000000,30000000));if(p.bot.squaredDistanceTo(goal)>4096)throw new IllegalArgumentException("目的地限64格内。");p.stop();p.destination=goal;}
+                if(act.equals("move_to")){p.requireAvailable();if(p.bot.hasVehicle())throw new IllegalArgumentException("请先放下伙伴或下船。");Vec3d goal=new Vec3d(number(a,"x",-30000000,30000000),number(a,"y",-2048,2048),number(a,"z",-30000000,30000000));if(p.bot.squaredDistanceTo(goal)>4096 || !p.bot.getWorld().isChunkLoaded(BlockPos.ofFloored(goal)))throw new IllegalArgumentException("目的地限64格内已加载区域。");p.stop();p.destination=goal;}
                 else if(!act.equals("configure"))out.addProperty("message",p.control(player,act));else p.requireBot();
-                if(a.has("hotbar_slot"))p.bot.getInventory().selectedSlot=integer(a,"hotbar_slot",1,1,9)-1;
+                if(a.has("hotbar_slot")){int slot=integer(a,"hotbar_slot",1,1,9)-1;p.endCombat();p.actions.cancel();p.bot.getInventory().selectedSlot=slot;}
                 if(a.has("guard_radius"))p.setRadius(integer(a,"guard_radius",16,4,24));
                 out.add("companion",status(true));
             }
@@ -206,16 +215,37 @@ final class LegacyBridge {
         o.addProperty("food",e.getHungerManager().getFoodLevel());o.addProperty("dimension",Places.dim(e.getServerWorld()));o.addProperty("game_mode",e.interactionManager.getGameMode().getName());
         o.addProperty("conversation_epoch",epochs.getOrDefault(e.getUuid(),0));o.addProperty("conversation_owner",game.isHost(e.getGameProfile()));o.add("main_hand",PlayerActions.stack(e.getMainHandStack()));return o;
     }
-    private JsonArray inventory(ServerPlayerEntity e){var items=new JsonArray();for(int i=0;i<e.getInventory().size();i++){var st=e.getInventory().getStack(i);if(st.isEmpty())continue;var item=PlayerActions.stack(st);item.addProperty("slot",i);items.add(item);}return items;}
+    private JsonArray inventory(ServerPlayerEntity e){
+        var items=new JsonArray();
+        int size=e==p.bot?BagStorage.END:e.getInventory().size();
+        for(int i=0;i<size;i++){
+            var st=e==p.bot?p.stack(i):e.getInventory().getStack(i);
+            if(st.isEmpty())continue;
+            var item=PlayerActions.stack(st);item.addProperty("slot",i);items.add(item);
+        }
+        return items;
+    }
     private JsonObject status(boolean brief){
         var o=p.bot==null?new JsonObject():Places.pos(p.bot.getPos());o.addProperty("available",p.bot!=null);if(p.bot==null)return o;
         o.addProperty("uuid",p.bot.getUuidAsString());o.addProperty("name",p.bot.getGameProfile().getName());o.addProperty("mode",p.following?"follow":"stay");o.addProperty("carried",Partner.held(p.bot));
         if(p.leader()!=null)o.addProperty("leader",p.leader().getGameProfile().getName());o.addProperty("resting",p.sitting);o.addProperty("invincible",p.bot.isInvulnerable());o.addProperty("guard_enabled",p.identity.guard);
         o.addProperty("guard_radius",p.identity.radius);o.addProperty("proactive_guard",p.identity.proactive);o.addProperty("protect_named",p.identity.protectNamed);
+        o.addProperty("attract_aggro",p.identity.attract);
         o.addProperty("sneaking",p.bot.isSneaking());o.addProperty("active_hotbar",p.bot.getInventory().selectedSlot+1);
         o.addProperty("in_boat",p.bot.getVehicle() instanceof net.minecraft.entity.vehicle.BoatEntity);
+        o.addProperty("activity",p.activity.name().toLowerCase(Locale.ROOT));o.addProperty("movement_reason",p.movementReason);
         o.addProperty("dimension",Places.dim(p.bot.getServerWorld()));o.add("work",p.actions.status(true));o.add("interaction",p.actions.status(false));var g=new JsonObject();g.addProperty("active",p.places.active());o.add("guide",g);
-        if(!brief)o.add("inventory",inventory(p.bot));return o;
+        if(!brief){
+            o.add("inventory",inventory(p.bot));var gear=new JsonArray();var slots=PackEquipment.slots(p.bot);
+            for(int i=0;i<slots.size();i++) {
+                var slot=slots.get(i);if(slot.getStack().isEmpty())continue;
+                var item=PlayerActions.stack(slot.getStack());var label=PackEquipment.name(slot,i);
+                item.addProperty("name",label.name().getString());item.addProperty("address",label.address());
+                item.addProperty("equipment_slot",i);gear.add(item);
+            }
+            o.add("equipment",gear);
+        }
+        return o;
     }
     private static String string(JsonObject args, String key, String fallback) {
         if (!args.has(key)) return fallback;

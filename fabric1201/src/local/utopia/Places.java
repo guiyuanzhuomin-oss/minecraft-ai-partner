@@ -66,7 +66,7 @@ final class Places {
         if(shape.isEmpty())throw new IllegalArgumentException("没有落脚点。");
         Vec3d feet=b.getSide()==Direction.UP ? new Vec3d(b.getPos().x,at.getY()+shape.getMax(Direction.Axis.Y)+.002,b.getPos().z)
             : Vec3d.ofBottomCenter(at.offset(b.getSide()));
-        if(!w.isSpaceEmpty(partner.bot,partner.bot.getBoundingBox().offset(feet.subtract(partner.bot.getPos()))))throw new IllegalArgumentException("放置位置被挡住了。");
+        if(!w.isSpaceEmpty(partner.bot,partner.bot.getDimensions(net.minecraft.entity.EntityPose.STANDING).getBoxAt(feet)))throw new IllegalArgumentException("放置位置被挡住了。");
         return feet;
     }
     NbtCompound book(String group){
@@ -117,7 +117,9 @@ final class Places {
         }
     }
     String start(ServerPlayerEntity p,String name,String id){
-        partner.requireBot();String key=name.isEmpty()?(id.isEmpty()?partner.identity.locations.getString("last"):id):name;
+        partner.requireAvailable();
+        if(partner.bot.hasVehicle())throw new IllegalArgumentException("请先放下伙伴或让伙伴下船。");
+        String key=name.isEmpty()?(id.isEmpty()?partner.identity.locations.getString("last"):id):name;
         String type=name.isEmpty()?"discoveries":"chests";
         if(!book(type).contains(key))throw new IllegalArgumentException("我还没记下这个地方。");
         var t=book(type).getCompound(key);if(!dim(p.getServerWorld()).equals(t.getString("dimension"))||p.getWorld()!=partner.bot.getWorld())throw new IllegalArgumentException("需要在目的地所在维度。");
